@@ -38,7 +38,7 @@ export class Main extends Component {
 
     private buildStage(): void {
         const vis = view.getVisibleSize();
-        const scale = Math.min(1, vis.height / FH, vis.width / FW);
+        const scale = Math.min(vis.height / FH, vis.width / FW);
         const stage = makeNode(this.node, 'Stage', 0, 0, FW, FH);
         stage.setScale(scale, scale, 1);
         this.stage = stage;

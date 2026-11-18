@@ -1,12 +1,12 @@
 import {
-    _decorator, BlockInputEvents, Color, Component, Graphics, Label, Node, Tween, UIOpacity, Vec3, tween,
+    _decorator, BlockInputEvents, Color, Component, Graphics, Node, Tween, UIOpacity, Vec3, tween,
 } from 'cc';
 import { Sound } from './Sfx';
-import { completedCount, loadProgress, saveMuted } from './Store';
+import { saveMuted } from './Store';
 import { LEVEL_COUNT } from './Levels';
 import {
-    C, addButton, addCircleButton, addGlass, addSparkle, addText, glowNode, makeNode,
-    opacityOf, paintTile, addTileNumber, rgba,
+    C, addButton, addCircleButton, addCircleTextButton, addGlass, addSparkle, addText, drawIcon,
+    glowNode, makeNode, opacityOf, paintTile, addTileNumber, rgba,
 } from './UIKit';
 
 const { ccclass } = _decorator;
@@ -33,9 +33,7 @@ export class HomeLayer extends Component {
     private onPlay: (() => void) | null = null;
     private floaters: FloatTile[] = [];
     private drifters: Drifter[] = [];
-    private progressValue: Label | null = null;
     private soundIconNode: Node | null = null;
-    private soundLabel: Label | null = null;
     private helpModal: Node | null = null;
     private time = 0;
     private built = false;
@@ -45,7 +43,6 @@ export class HomeLayer extends Component {
         this.buildDecor();
         this.buildLogo();
         this.buildHero();
-        this.buildBest();
         this.buildActions();
         this.buildFooter();
         this.built = true;
@@ -73,19 +70,19 @@ export class HomeLayer extends Component {
     }
 
     private buildLogo(): void {
-        const badge = addGlass(this.node, 0, 556, 250, 46, 23, 12, 30);
-        addSparkle(badge, -84, 0, 16, C.gold, 220);
-        addText(badge, '益 智 · 拼 图', 12, 0, 20, 0xD9CBFF, { bold: true, width: 170, spacing: 2 }, 230);
-        addSparkle(badge, 90, 2, 12, C.violet, 220);
+        const badge = addGlass(this.node, 0, 566, 286, 50, 25, 12, 30);
+        addSparkle(badge, -96, 0, 17, C.gold, 220);
+        addText(badge, '益 智 · 拼 图', 12, 0, 21, 0xD9CBFF, { bold: true, width: 190, spacing: 2 }, 235);
+        addSparkle(badge, 102, 2, 13, C.violet, 220);
 
-        const accent = addText(this.node, '数字排序', 0, 435, 94, 0x8B3DFF, { bold: true, width: 640 });
+        const accent = addText(this.node, '数字排序', 0, 437, 100, 0x8B3DFF, { bold: true, width: 680 });
         opacityOf(accent.node, 220);
-        const title = addText(this.node, '数字排序', 0, 449, 94, 0xFFFAF3, { bold: true, width: 640, shadow: true });
+        const title = addText(this.node, '数字排序', 0, 451, 100, 0xFFFAF3, { bold: true, width: 680, shadow: true });
         title.node.setScale(1.001, 1.001, 1);
 
-        addText(this.node, 'NUMBER SORT', 0, 378, 24, 0xB8A7EC, { width: 560, spacing: 12, bold: true }, 235);
+        addText(this.node, 'NUMBER SORT', 0, 378, 26, 0xB8A7EC, { width: 600, spacing: 12, bold: true }, 235);
 
-        const line = makeNode(this.node, 'LogoLine', 0, 340, 170, 14);
+        const line = makeNode(this.node, 'LogoLine', 0, 338, 190, 14);
         const g = line.addComponent(Graphics);
         for (let i = 0; i < 10; i++) {
             const t = i / 9;
@@ -95,20 +92,20 @@ export class HomeLayer extends Component {
                 Math.round(160 + (224 - 160) * t),
                 Math.round(220 * Math.sin(Math.PI * Math.min(1, t * 1.3))),
             );
-            g.roundRect(-85 + i * 17, -3, 13, 6, 3);
+            g.roundRect(-95 + i * 19, -3, 14, 6, 3);
             g.fill();
         }
     }
 
     private buildHero(): void {
-        glowNode(this.node, 0, 196, 300, 0x7A4DFF, 1.0);
-        glowNode(this.node, -150, 150, 130, 0xFF7B54, 0.7);
-        glowNode(this.node, 168, 236, 140, 0x2FD3C8, 0.55);
+        glowNode(this.node, 0, 204, 330, 0x7A4DFF, 1.0);
+        glowNode(this.node, -158, 156, 140, 0xFF7B54, 0.7);
+        glowNode(this.node, 178, 246, 150, 0x2FD3C8, 0.55);
 
         const tiles: Array<[number, number, number, number]> = [
-            [-162, 194, 138, 9],
-            [0, 218, 148, -7],
-            [168, 190, 130, 12],
+            [-172, 200, 146, 9],
+            [2, 226, 158, -7],
+            [178, 197, 140, 12],
         ];
         for (let i = 0; i < tiles.length; i++) {
             const [x, y, size, angle] = tiles[i];
@@ -122,110 +119,45 @@ export class HomeLayer extends Component {
             this.floaters.push({ node: n, baseY: y, baseAngle: angle, phase: i * 1.9, amp: 9 + i * 2, speed: 1.1 + i * 0.12 });
         }
 
-        addSparkle(this.node, -246, 268, 22, 0xFFE9A3, 210);
-        addSparkle(this.node, 244, 128, 16, 0xFFFFFF, 180);
-        addSparkle(this.node, 92, 300, 12, 0xFFD36A, 170);
-        addSparkle(this.node, -86, 92, 18, 0x9FE9FF, 130);
-    }
-
-    private buildBest(): void {
-        const chip = addGlass(this.node, 0, -8, 386, 64, 32, 10, 28);
-        const star = makeNode(chip, 'Star', -154, 0, 26, 26);
-        const sg = star.addComponent(Graphics);
-        sg.fillColor = rgba(C.gold, 235);
-        sg.moveTo(0, 12);
-        sg.lineTo(3.4, 3.4);
-        sg.lineTo(12, 0);
-        sg.lineTo(3.4, -3.4);
-        sg.lineTo(0, -12);
-        sg.lineTo(-3.4, -3.4);
-        sg.lineTo(-12, 0);
-        sg.lineTo(-3.4, 3.4);
-        sg.close();
-        sg.fill();
-        addText(chip, '闯关进度', -22, 0, 21, 0xB3A6D8, { width: 150, align: 'left' });
-        this.progressValue = addText(chip, `0 / ${LEVEL_COUNT}`, 104, 0, 28, C.gold, { bold: true, width: 120, align: 'left' });
-        this.refreshProgress();
+        addSparkle(this.node, -262, 282, 24, 0xFFE9A3, 210);
+        addSparkle(this.node, 262, 130, 17, 0xFFFFFF, 180);
+        addSparkle(this.node, 100, 312, 13, 0xFFD36A, 170);
+        addSparkle(this.node, -96, 90, 19, 0x9FE9FF, 130);
     }
 
     private buildActions(): void {
-        addButton(this.node, 0, -132, 462, 118, '选择关卡', 'primary', () => {
-            if (this.onPlay) this.onPlay();
-        }, { icon: 'play', iconColor: 0xFFFFFF, fontSize: 38, textOffsetX: 14 });
-
-        addButton(this.node, -118, -254, 222, 76, '玩法', 'ghost', () => this.openHelp(), { fontSize: 25 });
-
-        const soundButton = addButton(this.node, 118, -254, 222, 76, Sound.muted ? '静音' : '音效', 'ghost', () => this.toggleSound(), { fontSize: 25, icon: 'sound', textOffsetX: 34 });
+        const soundButton = addCircleButton(this.node, -300, 600, 80, 'sound', () => this.toggleSound(), 1.15);
         this.soundIconNode = soundButton.getChildByName('Icon');
-        this.soundLabel = soundButton.getChildByName('Text')?.getComponent(Label) ?? null;
         this.refreshSound();
+
+        addCircleTextButton(this.node, -300, 500, 80, '?', () => this.openHelp(), 40);
+
+        addButton(this.node, 0, -380, 600, 124, '选择关卡', 'primary', () => {
+            if (this.onPlay) this.onPlay();
+        }, { fontSize: 42 });
     }
 
     private buildFooter(): void {
-        addText(this.node, '点击进入关卡，挑战 20 张滑动地图', 0, -360, 22, 0x8A80B0, { width: 600 });
-        addText(this.node, 'NUMBER SORT  ·  20 LEVELS', 0, -572, 16, 0x5D5480, { width: 500, spacing: 3 }, 220);
-    }
-
-    private refreshProgress(): void {
-        if (!this.progressValue) return;
-        const done = completedCount(loadProgress());
-        this.progressValue.string = `${done} / ${LEVEL_COUNT}`;
+        addText(this.node, `点击进入关卡，挑战 ${LEVEL_COUNT} 张滑动地图`, 0, -492, 24, 0x8A80B0, { width: 640 });
+        addText(this.node, `NUMBER SORT  ·  ${LEVEL_COUNT} LEVELS`, 0, -590, 17, 0x5D5480, { width: 500, spacing: 3 }, 220);
     }
 
     private refreshSound(): void {
-        if (!this.soundIconNode || !this.soundLabel) return;
+        if (!this.soundIconNode) return;
         const g = this.soundIconNode.getComponent(Graphics);
         if (!g) return;
         g.clear();
-        const icon = Sound.muted ? 'mute' : 'sound';
-        const size = 40;
-        g.strokeColor = rgba(0xF2ECFF);
-        g.fillColor = rgba(0xF2ECFF);
-        const lw = 3.6 * (size / 40);
-        g.lineWidth = lw;
-        if (icon === 'sound') {
-            g.moveTo(-10, -4.5);
-            g.lineTo(-4.5, -4.5);
-            g.lineTo(2, -10.5);
-            g.lineTo(2, 10.5);
-            g.lineTo(-4.5, 4.5);
-            g.lineTo(-10, 4.5);
-            g.close();
-            g.fill();
-            g.lineWidth = 2.6;
-            g.arc(2, 0, 5.5, -0.75, 0.75, false);
-            g.stroke();
-            g.arc(2, 0, 9.5, -0.75, 0.75, false);
-            g.stroke();
-        } else {
-            g.moveTo(-10, -4.5);
-            g.lineTo(-4.5, -4.5);
-            g.lineTo(2, -10.5);
-            g.lineTo(2, 10.5);
-            g.lineTo(-4.5, 4.5);
-            g.lineTo(-10, 4.5);
-            g.close();
-            g.fill();
-            g.lineWidth = 3.2;
-            g.moveTo(5.5, -5);
-            g.lineTo(12.5, 5);
-            g.moveTo(12.5, -5);
-            g.lineTo(5.5, 5);
-            g.stroke();
-        }
-        this.soundLabel.string = Sound.muted ? '静音' : '音效';
+        drawIcon(g, Sound.muted ? 'mute' : 'sound', rgba(0xF2ECFF), 1.15);
     }
 
     private toggleSound(): void {
         Sound.setMuted(!Sound.muted);
         saveMuted(Sound.muted);
         this.refreshSound();
-        Sound.play('tap');
     }
 
     private openHelp(): void {
         if (this.helpModal) return;
-        Sound.play('tap');
         const modal = makeNode(this.node, 'Help', 0, 0, 720, 1280);
         this.helpModal = modal;
         const op = opacityOf(modal, 0);
@@ -237,53 +169,53 @@ export class HomeLayer extends Component {
         dimNode.on(Node.EventType.TOUCH_END, () => this.closeHelp());
         dimNode.addComponent(BlockInputEvents);
 
-        glowNode(modal, 0, 0, 360, 0x6A34FF, 1.0);
+        glowNode(modal, 0, 0, 390, 0x6A34FF, 1.0);
 
-        const card = makeNode(modal, 'Card', 0, 0, 596, 610);
+        const card = makeNode(modal, 'Card', 0, 0, 640, 640);
         const cg = card.addComponent(Graphics);
         cg.fillColor = rgba(0x010006, 90);
-        cg.roundRect(-294, -320, 596, 610, 44);
+        cg.roundRect(-316, -334, 640, 640, 46);
         cg.fill();
         cg.fillColor = rgba(0x1B0F34, 250);
-        cg.roundRect(-298, -305, 596, 610, 44);
+        cg.roundRect(-320, -320, 640, 640, 46);
         cg.fill();
         cg.fillColor = rgba(0xFFFFFF, 9);
-        cg.roundRect(-292, 40, 584, 250, 38);
+        cg.roundRect(-312, 40, 624, 260, 40);
         cg.fill();
         cg.strokeColor = rgba(0xFFFFFF, 46);
         cg.lineWidth = 2;
-        cg.roundRect(-296, -303, 592, 606, 43);
+        cg.roundRect(-318, -318, 636, 636, 45);
         cg.stroke();
         card.setScale(0.9, 0.9, 1);
 
-        addText(card, '怎么玩', 0, 226, 44, 0xFFF9F0, { bold: true, width: 400, shadow: true });
-        addText(card, '三个小规则，轻松上手', 0, 178, 21, 0xA69AC9, { width: 420 });
+        addText(card, '怎么玩', 0, 238, 48, 0xFFF9F0, { bold: true, width: 440, shadow: true });
+        addText(card, '三个小规则，轻松上手', 0, 186, 22, 0xA69AC9, { width: 460 });
 
         const rows: Array<[number, string]> = [
-            [92, '点击空格旁边的方块，它会自动滑入空格。'],
-            [0, '贴着空格的整行 / 整列方块都可以连续滑动。'],
-            [-92, '把所有数字从小到大排好，留出空格，\n就算通关！'],
+            [96, '点击或拖动方块，将它滑入旁边的空位。'],
+            [0, '小方块可连续滑动；1×2 / 2×2 大块一次滑一格。'],
+            [-96, '把所有数字从小到大排好，留出空格，\n就算通关！'],
         ];
         const hues = [C.coral, C.cyan, C.magenta];
         for (let i = 0; i < rows.length; i++) {
             const y = rows[i][0];
-            const badge = makeNode(card, 'Step', -250, y, 46, 46);
+            const badge = makeNode(card, 'Step', -264, y, 52, 52);
             const bg = badge.addComponent(Graphics);
             bg.fillColor = rgba(hues[i], 255);
-            bg.circle(0, 0, 23);
+            bg.circle(0, 0, 26);
             bg.fill();
             bg.strokeColor = rgba(0xFFFFFF, 90);
             bg.lineWidth = 1.5;
-            bg.circle(0, 0, 21);
+            bg.circle(0, 0, 24);
             bg.stroke();
-            addText(badge, String(i + 1), 0, 0, 24, 0xFFFFFF, { bold: true, width: 46, height: 46, shadow: true });
-            addText(card, rows[i][1], 24, y, 20, 0xDCD2F4, {
-                width: 404, align: 'left', wrap: true, lineHeight: 29, height: 84,
+            addText(badge, String(i + 1), 0, 0, 27, 0xFFFFFF, { bold: true, width: 52, height: 52, shadow: true });
+            addText(card, rows[i][1], 26, y, 22, 0xDCD2F4, {
+                width: 440, align: 'left', wrap: true, lineHeight: 32, height: 92,
             });
         }
-        addButton(card, 0, -228, 360, 88, '知道啦', 'primary', () => this.closeHelp(), { fontSize: 28 });
-        addCircleButton(card, 252, 252, 56, 'close', () => this.closeHelp(), 0.85);
-        addSparkle(card, -256, 252, 18, C.gold, 190);
+        addButton(card, 0, -240, 400, 94, '知道啦', 'primary', () => this.closeHelp(), { fontSize: 31 });
+        addCircleButton(card, 274, 266, 60, 'close', () => this.closeHelp(), 0.9);
+        addSparkle(card, -276, 266, 18, C.gold, 190);
 
         tween(op).to(0.2, { opacity: 255 }).start();
         tween(card).to(0.38, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
@@ -325,7 +257,6 @@ export class HomeLayer extends Component {
     }
 
     refresh(): void {
-        this.refreshProgress();
         this.refreshSound();
     }
 

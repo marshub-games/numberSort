@@ -436,17 +436,7 @@ export function addButton(
     return n;
 }
 
-export function addCircleButton(
-    parent: Node,
-    x: number,
-    y: number,
-    diameter: number,
-    icon: IconName,
-    onTap: () => void,
-    iconScale = 1,
-): Node {
-    const n = makeNode(parent, 'RoundButton', x, y, diameter, diameter);
-    const g = n.addComponent(Graphics);
+function paintRoundButton(g: Graphics, diameter: number): void {
     g.fillColor = rgba(0x02010A, 50);
     g.circle(0, -8, diameter / 2);
     g.fill();
@@ -460,8 +450,9 @@ export function addCircleButton(
     g.lineWidth = 1.5;
     g.circle(0, 0, diameter / 2 - 1);
     g.stroke();
-    const ig = makeNode(n, 'Icon', 0, 0, 40, 40).addComponent(Graphics);
-    drawIcon(ig, icon, rgba(0xF2ECFF), iconScale);
+}
+
+function bindRoundButtonPress(n: Node, onTap: () => void): void {
     let pressed = false;
     n.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
         e.propagationStopped = true;
@@ -487,6 +478,43 @@ export function addCircleButton(
         e.propagationStopped = true;
         release(false);
     });
+}
+
+export function addCircleButton(
+    parent: Node,
+    x: number,
+    y: number,
+    diameter: number,
+    icon: IconName,
+    onTap: () => void,
+    iconScale = 1,
+): Node {
+    const n = makeNode(parent, 'RoundButton', x, y, diameter, diameter);
+    paintRoundButton(n.addComponent(Graphics), diameter);
+    const ig = makeNode(n, 'Icon', 0, 0, 40, 40).addComponent(Graphics);
+    drawIcon(ig, icon, rgba(0xF2ECFF), iconScale);
+    bindRoundButtonPress(n, onTap);
+    return n;
+}
+
+export function addCircleTextButton(
+    parent: Node,
+    x: number,
+    y: number,
+    diameter: number,
+    text: string,
+    onTap: () => void,
+    fontSize?: number,
+): Node {
+    const n = makeNode(parent, 'RoundTextButton', x, y, diameter, diameter);
+    paintRoundButton(n.addComponent(Graphics), diameter);
+    addText(n, text, 0, -2, fontSize ?? Math.round(diameter * 0.5), 0xF7F1FF, {
+        bold: true,
+        width: diameter,
+        height: diameter,
+        shadow: true,
+    });
+    bindRoundButtonPress(n, onTap);
     return n;
 }
 
@@ -569,6 +597,39 @@ export function addTileNumber(parent: Node, value: number, size: number): Label 
         Math.round(size * (two ? 0.38 : 0.46)),
         0xFFFAF0,
         { bold: true, width: size, height: size, shadow: true, outline: true },
+    );
+}
+
+export function paintBlock(g: Graphics, w: number, h: number, value: number, placed: boolean, maxValue = 15): void {
+    const s = Math.min(w, h);
+    const r = s * 0.2;
+    const base = hsl(tileHue(value, maxValue), 52, 53);
+
+    g.fillColor = new Color(3, 1, 12, 40);
+    g.roundRect(-w / 2 + 2, -h / 2 - 7, w, h, r);
+    g.fill();
+
+    g.fillColor = base;
+    g.roundRect(-w / 2, -h / 2, w, h, r);
+    g.fill();
+
+    g.strokeColor = rgba(0xFFFFFF, placed ? 115 : 48);
+    g.lineWidth = placed ? 2.2 : 1.4;
+    g.roundRect(-w / 2 + 1, -h / 2 + 1, w - 2, h - 2, Math.max(3, r - 1));
+    g.stroke();
+}
+
+export function addBlockNumber(parent: Node, value: number, w: number, h: number): Label {
+    const two = value >= 10;
+    const base = Math.min(w, h);
+    return addText(
+        parent,
+        String(value),
+        0,
+        -1,
+        Math.round(base * (two ? 0.34 : 0.42)),
+        0xFFFAF0,
+        { bold: true, width: w, height: h, shadow: true, outline: true },
     );
 }
 

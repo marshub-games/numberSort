@@ -1,5 +1,5 @@
 import { sys } from 'cc';
-import { LEVEL_COUNT } from './Levels';
+import { LEVEL_COUNT, UNLOCK_ALL_LEVELS } from './Levels';
 
 export interface LevelRecord {
     stars: number;
@@ -58,7 +58,9 @@ export function completeLevel(
     if (isBest) {
         progress.records[key] = { stars, time, moves };
     }
-    progress.unlocked = Math.max(progress.unlocked, Math.min(totalLevels, levelId + 1));
+    if (!UNLOCK_ALL_LEVELS) {
+        progress.unlocked = Math.max(progress.unlocked, Math.min(totalLevels, levelId + 1));
+    }
     saveProgress(progress);
     return { progress, isBest };
 }
