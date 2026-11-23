@@ -1,10 +1,10 @@
-import { _decorator, Color, Component, Graphics, Node, UIOpacity, Vec3, view, tween } from 'cc';
+import { _decorator, Color, Component, Game, Graphics, Node, UIOpacity, Vec3, game, view, tween } from 'cc';
 import { GameLayer } from './GameLayer';
 import { HomeLayer } from './HomeLayer';
 import { LevelSelectLayer } from './LevelSelectLayer';
 import { getLevel } from './Levels';
 import { Sound } from './Sfx';
-import { loadMuted } from './Store';
+import { loadMuted, loadVolume } from './Store';
 import { FH, FW, glowNode, killTweens, lerpHex, makeNode, opacityOf } from './UIKit';
 
 const { ccclass } = _decorator;
@@ -31,6 +31,10 @@ export class Main extends Component {
 
     onLoad(): void {
         Sound.setMuted(loadMuted());
+        Sound.setVolume(loadVolume());
+        Sound.initialize(this.node);
+        game.on(Game.EVENT_HIDE, this.onAppHide, this);
+        game.on(Game.EVENT_SHOW, this.onAppShow, this);
         this.buildBackground();
         this.buildStage();
         this.openHome(false);
@@ -179,6 +183,7 @@ export class Main extends Component {
 
     private openHome(animated = true): void {
         if (!this.stage || (animated && this.busy)) return;
+        Sound.playMusic('home');
         if (animated) this.setBusy();
         const home = this.ensureHome();
         const layer = home.getComponent(HomeLayer);
@@ -195,6 +200,8 @@ export class Main extends Component {
 
     private openLevels(): void {
         if (!this.stage || this.busy) return;
+        Sound.playMusic('levels');
+        if (this.activeNode === this.home) Sound.play('page');
         this.setBusy();
         const levels = this.ensureLevels();
         this.transitionTo(levels);
@@ -205,6 +212,7 @@ export class Main extends Component {
     private openGame(levelId: number): void {
         if (!this.stage || this.busy) return;
         this.setBusy();
+        Sound.playMusic('game');
         Sound.play('start');
         const node = makeNode(this.stage, 'Game', 0, 0, FW, FH);
         const layer = node.addComponent(GameLayer);
@@ -250,6 +258,7 @@ export class Main extends Component {
     }
 
     update(dt: number): void {
+        Sound.update(dt);
         this.time += dt;
         if (this.orbs.length === 0) return;
         const t = this.time;
@@ -262,5 +271,15 @@ export class Main extends Component {
                 0,
             );
         }
+    }
+
+    private onAppHide(): void { Sound.setHidden(true); }
+
+    private onAppShow(): void { Sound.setHidden(false); }
+
+    onDestroy(): void {
+        game.off(Game.EVENT_HIDE, this.onAppHide, this);
+        game.off(Game.EVENT_SHOW, this.onAppShow, this);
+        Sound.dispose();
     }
 }

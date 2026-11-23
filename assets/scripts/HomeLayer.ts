@@ -1,8 +1,8 @@
 import {
-    _decorator, BlockInputEvents, Color, Component, Graphics, Node, Tween, UIOpacity, Vec3, tween,
+    _decorator, BlockInputEvents, Color, Component, Graphics, Label, Node, Tween, UIOpacity, Vec3, tween,
 } from 'cc';
 import { Sound } from './Sfx';
-import { saveMuted } from './Store';
+import { saveMuted, saveVolume } from './Store';
 import { LEVEL_COUNT } from './Levels';
 import {
     C, addButton, addCircleButton, addCircleTextButton, addGlass, addSparkle, addText, drawIcon,
@@ -34,6 +34,7 @@ export class HomeLayer extends Component {
     private floaters: FloatTile[] = [];
     private drifters: Drifter[] = [];
     private soundIconNode: Node | null = null;
+    private volumeLabel: Label | null = null;
     private helpModal: Node | null = null;
     private time = 0;
     private built = false;
@@ -130,6 +131,18 @@ export class HomeLayer extends Component {
         this.soundIconNode = soundButton.getChildByName('Icon');
         this.refreshSound();
 
+        const volumeButton = addCircleTextButton(this.node, 300, 600, 80,
+            `${Math.round(Sound.volume * 100)}%`, () => {
+                const steps = [0.25, 0.5, 0.75, 1];
+                const next = steps.find((value) => value > Sound.volume + 0.01) ?? steps[0];
+                Sound.setVolume(next);
+                saveVolume(next);
+                if (this.volumeLabel) this.volumeLabel.string = `${Math.round(next * 100)}%`;
+                Sound.play('tap');
+            }, 20);
+        this.volumeLabel = volumeButton.getComponentInChildren(Label);
+        addText(this.node, '音量', 300, 542, 18, 0xA99DD0, { width: 90 });
+
         addCircleTextButton(this.node, -300, 500, 80, '?', () => this.openHelp(), 40);
 
         addButton(this.node, 0, -380, 600, 124, '选择关卡', 'primary', () => {
@@ -154,10 +167,13 @@ export class HomeLayer extends Component {
         Sound.setMuted(!Sound.muted);
         saveMuted(Sound.muted);
         this.refreshSound();
+        if (!Sound.muted) Sound.play('tap');
     }
 
     private openHelp(): void {
         if (this.helpModal) return;
+        Sound.play('open');
+        Sound.setDucked(true);
         const modal = makeNode(this.node, 'Help', 0, 0, 720, 1280);
         this.helpModal = modal;
         const op = opacityOf(modal, 0);
@@ -226,7 +242,8 @@ export class HomeLayer extends Component {
         const modal = this.helpModal;
         this.helpModal = null;
         const op = modal.getComponent(UIOpacity);
-        Sound.play('tap');
+        Sound.play('close');
+        Sound.setDucked(false);
         if (op) tween(op).to(0.16, { opacity: 0 }).start();
         this.scheduleOnce(() => {
             if (modal && modal.isValid) modal.destroy();

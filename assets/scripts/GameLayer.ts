@@ -203,12 +203,18 @@ export class GameLayer extends Component {
             if (this.klotski) {
                 const index = this.cellAt(loc.x, loc.y, true);
                 this.dragBlockId = index >= 0 ? this.occupancy[index] : -1;
-                if (this.dragBlockId > 0) this.pressBlock(this.dragBlockId, true);
+                if (this.dragBlockId > 0) {
+                    Sound.play('pickup');
+                    this.pressBlock(this.dragBlockId, true);
+                }
                 return;
             }
             const index = this.cellAt(loc.x, loc.y);
             held = index >= 0 ? this.values[index] : 0;
-            if (held > 0) this.pressTile(held, true);
+            if (held > 0) {
+                Sound.play('pickup');
+                this.pressTile(held, true);
+            }
         });
         catcher.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
             if (this.klotski) {
@@ -1068,7 +1074,8 @@ export class GameLayer extends Component {
 
     private restart(): void {
         if (this.locked && !this.won) return;
-        Sound.play('start');
+        Sound.playMusic('game');
+        Sound.play('shuffle');
         if (this.winLayer) this.closeWinLayer();
         this.won = false;
         this.locked = true;
@@ -1114,6 +1121,7 @@ export class GameLayer extends Component {
         this.running = false;
         this.locked = true;
         this.refreshTime();
+        Sound.playMusic('victory');
         Sound.play('win');
 
         const timeMs = Math.round(this.elapsed);
@@ -1200,6 +1208,9 @@ export class GameLayer extends Component {
             const star = addStar(card, -76 + i * 76, 160, 56, i < stars, C.gold, i < stars ? 255 : 120);
             if (i < stars) {
                 star.setScale(0.3, 0.3, 1);
+                this.scheduleOnce(() => {
+                    if (this.won && this.winLayer === layer && !this.finished) Sound.play('star');
+                }, 0.12 + i * 0.1);
                 tween(star).delay(0.12 + i * 0.1).to(0.4, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
             }
         }
@@ -1216,6 +1227,9 @@ export class GameLayer extends Component {
         }
 
         if (isBest) {
+            this.scheduleOnce(() => {
+                if (this.won && this.winLayer === layer && !this.finished) Sound.play('record');
+            }, 0.65);
             const ribbon = makeNode(card, 'Ribbon', 200, 292, 184, 54);
             const rg = ribbon.addComponent(Graphics);
             rg.fillColor = rgba(C.gold, 255);

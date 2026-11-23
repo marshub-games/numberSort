@@ -71,7 +71,10 @@ export class LevelSelectLayer extends Component {
     }
 
     private buildHeader(): void {
-        addCircleButton(this.node, -300, 590, 80, 'back', () => this.callbacks.onBack(), 1.35);
+        addCircleButton(this.node, -300, 590, 80, 'back', () => {
+            Sound.play('back');
+            this.callbacks.onBack();
+        }, 1.35);
         addText(this.node, '选择关卡', 0, 596, 38, 0xF2ECFF, { bold: true, width: 480, spacing: 2, shadow: true });
         addText(this.node, UNLOCK_ALL_LEVELS
             ? `LEVEL SELECT · ${LEVEL_COUNT} 张地图 · 全部开放`
@@ -161,7 +164,6 @@ export class LevelSelectLayer extends Component {
                 Tween.stopAllByTarget(tab);
                 tween(tab).to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
                 if (!fire || !this.built) return;
-                Sound.play('tap');
                 this.switchPage(i, i > this.pageIndex ? 1 : -1);
             };
             tab.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
@@ -293,6 +295,7 @@ export class LevelSelectLayer extends Component {
 
     private switchPage(index: number, dir = 0): void {
         if (this.switching || index === this.pageIndex || index < 0 || index >= this.pages.length) return;
+        Sound.play('page');
         this.pageIndex = index;
         this.switching = true;
         this.buildTabs();

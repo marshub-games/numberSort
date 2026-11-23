@@ -1,90 +1,174 @@
-type SfxName = 'tap' | 'slide' | 'place' | 'nope' | 'win' | 'start' | 'back';
+import { AudioClip, AudioSource, Node, resources } from 'cc';
+
+export type SfxName = 'tap' | 'slide' | 'place' | 'nope' | 'win' | 'start' | 'back'
+    | 'page' | 'open' | 'close' | 'shuffle' | 'pickup' | 'star' | 'record';
+export type MusicName = 'home' | 'levels' | 'game' | 'victory';
+interface MusicChannel {
+    source: AudioSource;
+    name: MusicName | null;
+    gain: number;
+    target: number;
+}
 
 class SfxEngine {
     muted = false;
+    volume = 0.75;
+    private root: Node | null = null;
+    private clips = new Map<string, AudioClip>();
+    private music: MusicChannel[] = [];
+    private voices: AudioSource[] = [];
+    private voiceIndex = 0;
+    private requested: MusicName = 'home';
+    private hidden = false;
+    private ducked = false;
+    private ready = false;
+    private generation = 0;
+    private lastPlayed = new Map<SfxName, number>();
 
-    private ctx: any = null;
-    private failed = false;
+    initialize(parent: Node): void {
+        this.dispose();
+        this.root = new Node('Audio');
+        parent.addChild(this.root);
+        this.hidden = false;
+        this.ducked = false;
+        const makeSource = (): AudioSource => {
+            const node = new Node('AudioChannel');
+            this.root!.addChild(node);
+            const source = node.addComponent(AudioSource);
+            source.playOnAwake = false;
+            return source;
+        };
+        for (let i = 0; i < 2; i++) {
+            const source = makeSource();
+            source.loop = true;
+            source.volume = 0;
+            this.music.push({ source, name: null, gain: 0, target: 0 });
+        }
+        for (let i = 0; i < 8; i++) this.voices.push(makeSource());
+        const generation = this.generation;
+        resources.loadDir('audio', AudioClip, (error, clips) => {
+            if (generation !== this.generation || !this.root?.isValid) return;
+            if (error) {
+                console.warn('[Audio] Could not load audio resources:', error.message);
+                return;
+            }
+            for (const clip of clips) this.clips.set(clip.name, clip);
+            this.ready = true;
+            this.syncMusic();
+        });
+    }
 
     setMuted(value: boolean): void {
         this.muted = value;
+        this.applyPause();
     }
 
-    private ensure(): any {
-        if (typeof window === 'undefined' || this.failed) return null;
-        if (!this.ctx) {
-            const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;
-            if (!Ctor) {
-                this.failed = true;
-                return null;
-            }
-            try {
-                this.ctx = new Ctor();
-            } catch (e) {
-                this.failed = true;
-                return null;
-            }
-        }
-        if (this.ctx.state === 'suspended') {
-            try { this.ctx.resume(); } catch (e) { /* ignore */ }
-        }
-        return this.ctx;
+    setVolume(value: number): void {
+        if (!Number.isFinite(value)) return;
+        this.volume = Math.max(0, Math.min(1, value));
+        this.applyPause();
+        for (const channel of this.music) this.applyMusicVolume(channel);
+        for (const voice of this.voices) voice.volume = this.volume * 0.8;
     }
 
-    private tone(freq: number, dur: number, type: string, vol: number, delay = 0, glideTo?: number): void {
-        const ctx = this.ensure();
-        if (!ctx) return;
-        try {
-            const t0 = ctx.currentTime + delay;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq, t0);
-            if (glideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), t0 + dur);
-            gain.gain.setValueAtTime(0.0001, t0);
-            gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.015);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(t0);
-            osc.stop(t0 + dur + 0.03);
-        } catch (e) { /* ignore */ }
+    setHidden(value: boolean): void {
+        this.hidden = value;
+        this.applyPause();
+    }
+
+    setDucked(value: boolean): void { this.ducked = value; }
+
+    playMusic(name: MusicName): void {
+        this.requested = name;
+        this.ducked = false;
+        this.syncMusic();
+    }
+
+    private get paused(): boolean { return this.muted || this.hidden || this.volume === 0; }
+
+    private applyPause(): void {
+        if (this.paused) {
+            for (const channel of this.music) {
+                channel.source.volume = 0;
+                channel.source.pause();
+            }
+            for (const voice of this.voices) voice.stop();
+        } else {
+            this.syncMusic();
+        }
+    }
+
+    private syncMusic(): void {
+        if (!this.ready || this.paused) return;
+        const clip = this.clips.get('music-' + this.requested);
+        if (!clip) return;
+        let active = this.music.find((channel) => channel.name === this.requested);
+        if (!active) {
+            active = this.music.reduce((a, b) => a.gain <= b.gain ? a : b);
+            active.source.stop();
+            active.gain = 0;
+            active.source.volume = 0;
+            active.source.clip = clip;
+            active.name = this.requested;
+            active.source.play();
+        } else if (active.target === 0 || !active.source.playing) {
+            this.applyMusicVolume(active);
+            active.source.play();
+        }
+        for (const channel of this.music) {
+            channel.target = channel === active ? 1 : 0;
+            if (channel !== active && channel.gain === 0) channel.source.stop();
+        }
+    }
+
+    private applyMusicVolume(channel: MusicChannel): void {
+        // Keep music below interaction feedback and leave room for the victory fanfare.
+        const mix = channel.name === 'victory' ? 0.32 : 0.45;
+        channel.source.volume = this.paused ? 0
+            : channel.gain * this.volume * mix * (this.ducked ? 0.45 : 1);
+    }
+
+    update(dt: number): void {
+        if (this.paused) return;
+        const step = Math.min(dt, 0.1) / 0.7;
+        for (const channel of this.music) {
+            const delta = channel.target - channel.gain;
+            channel.gain += Math.sign(delta) * Math.min(Math.abs(delta), step);
+            this.applyMusicVolume(channel);
+            if (channel.gain === 0 && channel.target === 0 && channel.name) {
+                channel.source.stop();
+                channel.name = null;
+            }
+        }
     }
 
     play(name: SfxName): void {
-        if (this.muted) return;
-        switch (name) {
-            case 'tap':
-                this.tone(640, 0.06, 'sine', 0.03);
-                this.tone(980, 0.05, 'sine', 0.018, 0.012);
-                break;
-            case 'slide':
-                this.tone(300, 0.11, 'triangle', 0.026, 0, 190);
-                break;
-            case 'place':
-                this.tone(880, 0.09, 'sine', 0.03);
-                this.tone(1320, 0.13, 'sine', 0.024, 0.06);
-                break;
-            case 'nope':
-                this.tone(170, 0.08, 'square', 0.016, 0, 130);
-                break;
-            case 'start':
-                this.tone(523, 0.16, 'sine', 0.03, 0);
-                this.tone(659, 0.16, 'sine', 0.028, 0.07);
-                this.tone(784, 0.2, 'sine', 0.03, 0.14);
-                break;
-            case 'win': {
-                const notes = [523, 659, 784, 1046, 1318];
-                for (let i = 0; i < notes.length; i++) {
-                    this.tone(notes[i], 0.34, 'sine', 0.032, i * 0.1);
-                    this.tone(notes[i] * 2, 0.2, 'triangle', 0.012, i * 0.1);
-                }
-                break;
-            }
-            case 'back':
-                this.tone(520, 0.09, 'triangle', 0.026, 0, 320);
-                break;
-        }
+        if (this.paused || !this.ready) return;
+        const clip = this.clips.get(name);
+        if (!clip) return;
+        const now = Date.now();
+        // Several tiles can settle in one frame: emit one clear cue per event.
+        if (now - (this.lastPlayed.get(name) ?? 0) < 55) return;
+        this.lastPlayed.set(name, now);
+        const source = this.voices[this.voiceIndex++ % this.voices.length];
+        source.stop();
+        source.clip = clip;
+        source.volume = this.volume * (name === 'pickup' ? 0.35 : 0.8);
+        source.play();
+    }
+
+    dispose(): void {
+        this.generation++;
+        for (const channel of this.music) channel.source.stop();
+        for (const voice of this.voices) voice.stop();
+        if (this.root?.isValid) this.root.destroy();
+        this.root = null;
+        this.music = [];
+        this.voices = [];
+        this.clips.clear();
+        this.lastPlayed.clear();
+        this.voiceIndex = 0;
+        this.ready = false;
     }
 }
 

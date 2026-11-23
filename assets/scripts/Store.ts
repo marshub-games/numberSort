@@ -14,6 +14,7 @@ export interface Progress {
 
 const KEY_PROGRESS = 'numbersort.progress.v1';
 const KEY_MUTED = 'numbersort.muted.v1';
+const KEY_VOLUME = 'numbersort.volume.v1';
 
 export function loadProgress(): Progress {
     try {
@@ -90,5 +91,22 @@ export function loadMuted(): boolean {
 export function saveMuted(muted: boolean): void {
     try {
         sys.localStorage.setItem(KEY_MUTED, muted ? '1' : '0');
+    } catch (e) { /* ignore */ }
+}
+
+export function loadVolume(): number {
+    try {
+        const raw = sys.localStorage.getItem(KEY_VOLUME);
+        if (raw !== null) {
+            const value = Number(raw);
+            if (Number.isFinite(value)) return Math.max(0, Math.min(1, value));
+        }
+    } catch (e) { /* ignore */ }
+    return 0.75;
+}
+
+export function saveVolume(volume: number): void {
+    try {
+        sys.localStorage.setItem(KEY_VOLUME, String(Math.max(0, Math.min(1, volume))));
     } catch (e) { /* ignore */ }
 }
