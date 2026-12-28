@@ -57,8 +57,9 @@ export class LevelSelectLayer extends Component {
     build(callbacks: LevelSelectCallbacks): void {
         this.callbacks = callbacks;
         this.pages = [
-            LEVELS.filter((level) => level.blocked.length === 0),
-            LEVELS.filter((level) => level.blocked.length > 0),
+            LEVELS.filter((level) => !isKlotski(level) && level.blocked.length === 0),
+            LEVELS.filter((level) => !isKlotski(level) && level.blocked.length > 0),
+            LEVELS.filter(isKlotski),
         ];
         this.node.on(Node.EventType.TOUCH_START, this.onPageTouchStart, this);
         this.node.on(Node.EventType.TOUCH_END, this.onPageTouchEnd, this);
@@ -129,21 +130,21 @@ export class LevelSelectLayer extends Component {
         }
         const container = addGlass(this.node, 0, 500, 610, 60, 30, 10, 26);
         this.tabsRoot = container;
-        const names = ['矩形地图', '异形地图'];
+        const names = ['矩形地图', '异形地图', '华容道'];
         for (let i = 0; i < this.pages.length; i++) {
             const active = i === this.pageIndex;
-            const tab = makeNode(container, 'Tab' + i, i === 0 ? -150 : 150, 0, 286, 48);
+            const tab = makeNode(container, 'Tab' + i, (i - 1) * 200, 0, 190, 48);
             const g = tab.addComponent(Graphics);
             g.fillColor = rgba(0xFFFFFF, active ? 18 : 4);
-            g.roundRect(-143, -24, 286, 48, 24);
+            g.roundRect(-95, -24, 190, 48, 24);
             g.fill();
             g.strokeColor = rgba(0xFFFFFF, active ? 58 : 12);
             g.lineWidth = active ? 1.8 : 1.2;
-            g.roundRect(-143, -24, 286, 48, 24);
+            g.roundRect(-95, -24, 190, 48, 24);
             g.stroke();
-            addText(tab, `${names[i]} · ${this.pages[i].length}`, 0, -1, 20, active ? 0xFFF7EC : 0x9E92C4, {
+            addText(tab, `${names[i]} · ${this.pages[i].length}`, 0, -1, 18, active ? 0xFFF7EC : 0x9E92C4, {
                 bold: active,
-                width: 260,
+                width: 180,
                 spacing: 1,
             }, active ? 255 : 215);
             let pressed = false;
@@ -388,7 +389,7 @@ export class LevelSelectLayer extends Component {
         const nameColor = locked ? 0x8A82A0 : (current ? 0xFFF7EC : 0xEFE8FF);
         addText(row, level.name, -105, 18, 24, nameColor, { bold: true, align: 'left', width: 230, shadow: !locked });
         const count = isKlotski(level) ? levelPieceCount(level) : levelTileCount(level);
-        addText(row, `${level.cols} × ${level.rows} · ${count} 块`, -105, -18, 16, locked ? 0x6E6884 : 0x9E92C4, {
+        addText(row, isKlotski(level) ? '数字 1 从右侧出口离开' : `${level.cols} × ${level.rows} · ${count} 块`, -105, -18, 16, locked ? 0x6E6884 : 0x9E92C4, {
             align: 'left', width: 230,
         }, 230);
 
@@ -397,6 +398,7 @@ export class LevelSelectLayer extends Component {
         addStar(row, 190, 20, 17, stars >= 1 && !locked, C.gold, locked ? 170 : 255);
         addStar(row, 218, 20, 17, stars >= 2 && !locked, C.gold, locked ? 170 : 255);
         addStar(row, 246, 20, 17, stars >= 3 && !locked, C.gold, locked ? 170 : 255);
+        addText(row, `三星 ≤ ${level.stars3} 步`, 218, -18, 15, locked ? 0x8A82A0 : C.gold, { width: 140 });
 
         if (locked) {
             const lock = makeNode(row, 'Lock', 292, -18, 24, 24);
@@ -492,6 +494,16 @@ export class LevelSelectLayer extends Component {
                 g.roundRect(px0 - pw / 2, py0 - ph / 2, pw, ph, Math.max(2, Math.min(pw, ph) * 0.22));
                 g.stroke();
             }
+            const goal = pieces.find((p) => p.id === 1)!;
+            const exitY = gridH / 2 - (level.exitRow! + goal.h / 2) * step + gap / 2;
+            g.strokeColor = rgba(C.gold, locked ? 90 : 255);
+            g.lineWidth = 2;
+            g.moveTo(gridW / 2 + 2, exitY);
+            g.lineTo(gridW / 2 + 9, exitY);
+            g.moveTo(gridW / 2 + 5, exitY + 4);
+            g.lineTo(gridW / 2 + 9, exitY);
+            g.lineTo(gridW / 2 + 5, exitY - 4);
+            g.stroke();
             return;
         }
 

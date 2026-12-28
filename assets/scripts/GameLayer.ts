@@ -3,7 +3,9 @@ import {
     UIOpacity, UITransform, Vec2, Vec3, game, tween,
 } from 'cc';
 import { Sound } from './Sfx';
-import { completeLevel, levelRecord, saveMuted } from './Store';
+import { TutorialLayer } from './TutorialLayer';
+import { findKlotskiHint, MoveHint, TileHintRoute } from './Hints';
+import { completeLevel, levelRecord, saveMuted, saveTutorialSeen } from './Store';
 import { LEVELS, LevelConfig, levelPieces, levelPieceCount, levelTileCount, tierColor, walkableCells } from './Levels';
 import {
     C, FH, FW, addBlockNumber, addButton, addCircleButton, addGlass, addSparkle, addStar, addText, addTileNumber,
@@ -50,7 +52,7 @@ export class GameLayer extends Component {
     private blocks = new Map<number, KlotskiBlock>();
     private klotski = false;
     private occupancy: number[] = [];
-    private dragBlockId = -1;
+    private cancelBoardGesture = () => {};
     private cells: number[] = [];
     private values: number[] = [];
     private tileCount = 0;
@@ -79,10 +81,29 @@ export class GameLayer extends Component {
     private lastShownSecond = -1;
 
     private soundIconNode: Node | null = null;
-    private swipeStart: Vec2 = new Vec2();
     private winLayer: Node | null = null;
+    private tileHintRoute = new TileHintRoute();
+    private hintText: Label | null = null;
+    private hintMarker: Node | null = null;
+    private adLayer: Node | null = null;
+    private adCountdown: Label | null = null;
+    private adRemaining = 0;
+    private adWasRunning = false;
+    private adReward: 'hint' | 'swap' = 'hint';
+    private appHidden = false;
+    private hintSearch: Generator<void, MoveHint | null, void> | null = null;
+    private pendingHint: MoveHint | null = null;
+    private swapMode = false;
+    private swapAvailable = false;
+    private swapSelectedValue = 0;
+    private swapMarker: Node | null = null;
+    private footer: Node | null = null;
+    private tutorial: TutorialLayer | null = null;
+    private tutorialStep = 0;
+    private tutorialHint: MoveHint | null = null;
+    private tutorialSearch: Generator<void, MoveHint | null, void> | null = null;
 
-    build(level: LevelConfig, callbacks: GameCallbacks): void {
+    build(level: LevelConfig, callbacks: GameCallbacks, tutorial = false): void {
         this.level = level;
         this.callbacks = callbacks;
         this.klotski = !!level.layout && level.layout.length > 0;
@@ -102,6 +123,83 @@ export class GameLayer extends Component {
         }
         this.refreshBest();
         this.built = true;
+        if (tutorial) {
+            this.footer!.active = false;
+            const node = makeNode(this.node, 'Tutorial', 0, 0, FW, FH);
+            this.tutorial = node.addComponent(TutorialLayer);
+            this.scheduleOnce(() => {
+                if (!this.finished && this.tutorial) this.showTutorialStep();
+            }, 0.51);
+        }
+    }
+
+    private showTutorialStep(): void {
+        if (!this.tutorial) return;
+        this.clearHint();
+        this.tutorialHint = null;
+        const finish = () => this.finishTutorial();
+        if (this.klotski) {
+            if (this.tutorialStep === 0) {
+                this.tutorial.show('华容道教学 · 移动方块', '目标：让大块数字 1 从右侧出口离开。\n正在寻找可以让路的方块…', finish);
+                this.tutorialSearch = findKlotskiHint(this.level, Array.from(this.blocks.values()));
+            } else {
+                this.tutorial.show('华容道教学 · 为数字 1 让路', '空间足够时可以一次拖动多格。\n对准右侧出口，将数字 1 拖出去即可通关。\n需要下一步提示时，可观看 30 秒广告。', finish, finish);
+            }
+            return;
+        }
+        if (this.tutorialStep >= 2) {
+            this.tutorial.show('新手教学 · 3 / 3 · 道具与目标', '将数字从小到大排列，最后留出空格。\n提示、换位均需完成 30 秒广告倒计时。\n换位可交换两个数字，华容道不能使用。', finish, finish);
+            return;
+        }
+        const candidates = this.cells.filter((index) => this.values[index] > 0 && this.tileLine(index).length > 0);
+        // Prefer an edge for the tap, so the next lesson can demonstrate moving a whole line.
+        const from = this.tutorialStep === 0
+            ? candidates.filter((index) => this.tileLine(index).length === 1)
+                .sort((a, b) => this.distanceToEdge(a) - this.distanceToEdge(b))[0]
+            : candidates.sort((a, b) => this.tileLine(b).length - this.tileLine(a).length)[0];
+        if (from === undefined) { this.finishTutorial(); return; }
+        this.tutorialHint = {
+            value: this.values[from],
+            dx: Math.sign(this.emptyIndex % this.level.cols - from % this.level.cols),
+            dy: Math.sign(Math.floor(this.emptyIndex / this.level.cols) - Math.floor(from / this.level.cols)),
+        };
+        this.showMoveHint(this.tutorialHint);
+        const direction = this.tutorialDirection(this.tutorialHint);
+        const count = this.tileLine(from).length;
+        this.tutorial.show(`新手教学 · ${this.tutorialStep + 1} / 3`, this.tutorialStep === 0
+            ? `点击高亮的数字 ${this.values[from]}，将它移入空位。\n只有与空格同行或同列、路径畅通的方块才能移动。`
+            : `按住数字 ${this.values[from]} 向${direction}拖动。\n${count > 1 ? `这一行或列的 ${count} 个方块会一起移动。` : '方块会滑入空位；同一行或列也可以连移多块。'}`, finish);
+    }
+
+    private distanceToEdge(index: number): number {
+        const x = index % this.level.cols;
+        const y = Math.floor(index / this.level.cols);
+        return Math.min(x, y, this.level.cols - 1 - x, this.level.rows - 1 - y);
+    }
+
+    private tutorialDirection(hint: MoveHint): string {
+        return hint.dx > 0 ? '右' : hint.dx < 0 ? '左' : hint.dy > 0 ? '下' : '上';
+    }
+
+    private advanceTutorial(): boolean {
+        if (!this.tutorial) return false;
+        this.tutorialStep++;
+        this.showTutorialStep();
+        return true;
+    }
+
+    private finishTutorial(): void {
+        if (!this.tutorial || this.finished) return;
+        this.cancelBoardGesture();
+        this.tutorial.node.active = false;
+        this.tutorial.node.destroy();
+        this.tutorial = null;
+        this.tutorialSearch = null;
+        this.tutorialHint = null;
+        this.clearHint();
+        this.footer!.active = true;
+        saveTutorialSeen(this.klotski);
+        if (!this.locked && (this.klotski ? this.isKlotskiSolved() : this.solvedFrom(this.values))) this.onWin();
     }
 
     private computeMetrics(): void {
@@ -189,75 +287,187 @@ export class GameLayer extends Component {
             paintWell(sg, this.cellPx, p.x, p.y);
         }
         this.paintMapOutline(sg);
+        if (this.klotski) this.buildKlotskiExit(board);
 
         const catcher = makeNode(board, 'Touch', 0, 0, this.boardW, this.boardH);
-        let held = -1;
-        catcher.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
-            if (!this.built || this.won || this.locked) {
-                held = -1;
-                this.dragBlockId = -1;
-                return;
-            }
-            const loc = e.getUILocation();
-            this.swipeStart.set(loc.x, loc.y);
-            if (this.klotski) {
-                const index = this.cellAt(loc.x, loc.y, true);
-                this.dragBlockId = index >= 0 ? this.occupancy[index] : -1;
-                if (this.dragBlockId > 0) {
-                    Sound.play('pickup');
-                    this.pressBlock(this.dragBlockId, true);
-                }
-                return;
-            }
-            const index = this.cellAt(loc.x, loc.y);
-            held = index >= 0 ? this.values[index] : 0;
-            if (held > 0) {
-                Sound.play('pickup');
-                this.pressTile(held, true);
-            }
-        });
-        catcher.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
-            if (this.klotski) {
-                const id = this.dragBlockId;
-                this.dragBlockId = -1;
-                if (id > 0) this.pressBlock(id, false);
-                if (!this.built) return;
-                const loc = e.getUILocation();
-                const dx = loc.x - this.swipeStart.x;
-                const dy = loc.y - this.swipeStart.y;
-                const dist = Math.max(Math.abs(dx), Math.abs(dy));
-                if (this.won || this.locked || id <= 0) return;
-                if (dist >= 30) {
-                    this.swipeBlock(id, dx, dy);
+        let touchId: number | undefined;
+        let held = 0;
+        let from = -1;
+        let dragging = false;
+        let line: number[] = [];
+        let dragAxis: 'x' | 'y' | null = null;
+        let blockCol = 0;
+        let blockRow = 0;
+        let blockSteps = 0;
+        const startThreshold = this.klotski ? 6 : 10;
+        const dropThreshold = this.klotski ? 14 : 30;
+        const boardTransform = board.getComponent(UITransform)!;
+        const start = new Vec2();
+        const press = (down: boolean) => {
+            if (held <= 0) return;
+            if (this.klotski) this.pressBlock(held, down);
+            else this.pressTile(held, down);
+        };
+        const preview = (dx: number, dy: number) => {
+            const horizontal = Math.abs(dx) > Math.abs(dy);
+            const col = horizontal ? Math.sign(dx) : 0;
+            const row = horizontal ? 0 : -Math.sign(dy);
+            if (this.tutorial && (!this.tutorialHint || (!this.klotski && this.tutorialStep === 0)
+                || col !== this.tutorialHint.dx || row !== this.tutorialHint.dy)) {
+                if (this.klotski) {
+                    const block = this.blocks.get(held);
+                    if (block) block.root.setPosition(this.blockCenter(block));
                 } else {
-                    this.tapBlock(id);
+                    for (const index of line) this.tiles.get(this.values[index])!.root.setPosition(this.cellPosition(index));
                 }
-                return;
+                return false;
             }
-            const value = held;
-            held = -1;
-            if (value > 0) this.pressTile(value, false);
-            if (!this.built) return;
+            const travel = Math.min(this.step, Math.max(Math.abs(dx), Math.abs(dy)));
+            if (!this.klotski) {
+                if (!line.length) return false;
+                const first = this.cellPosition(from);
+                const gap = this.cellPosition(this.emptyIndex);
+                const allowed = col === Math.sign(gap.x - first.x) && -row === Math.sign(gap.y - first.y);
+                const distance = allowed ? travel : 0;
+                for (const index of line) {
+                    const origin = this.cellPosition(index);
+                    this.tiles.get(this.values[index])!.root.setPosition(
+                        origin.x + col * distance, origin.y - row * distance, origin.z,
+                    );
+                }
+                return allowed;
+            }
+            const block = this.blocks.get(held);
+            if (!block) return false;
+            if (!dragAxis && Math.max(Math.abs(dx), Math.abs(dy)) >= startThreshold) {
+                if (this.canMoveBlock(block, col, row)) {
+                    dragAxis = horizontal ? 'x' : 'y';
+                } else {
+                    const secondary = horizontal ? dy : dx;
+                    const primary = horizontal ? dx : dy;
+                    const alternateCol = horizontal ? 0 : Math.sign(dx);
+                    const alternateRow = horizontal ? -Math.sign(dy) : 0;
+                    if (Math.abs(secondary) >= startThreshold && Math.abs(secondary) >= Math.abs(primary) * 0.5
+                        && this.canMoveBlock(block, alternateCol, alternateRow)) {
+                        dragAxis = horizontal ? 'y' : 'x';
+                    }
+                }
+            }
+            blockCol = dragAxis === 'x' ? Math.sign(dx) : 0;
+            blockRow = dragAxis === 'y' ? -Math.sign(dy) : 0;
+            const maxSteps = this.blockTravelLimit(block, blockCol, blockRow);
+            const allowed = maxSteps > 0;
+            const origin = this.blockCenter(block);
+            const distance = Math.min(maxSteps * this.step, Math.abs(dragAxis === 'x' ? dx : dy));
+            blockSteps = allowed ? Math.min(maxSteps, Math.max(1, Math.round(distance / this.step))) : 0;
+            block.root.setPosition(origin.x + blockCol * distance, origin.y - blockRow * distance, origin.z);
+            return allowed;
+        };
+        this.cancelBoardGesture = () => {
+            if (dragging && held > 0) preview(0, 0);
+            press(false);
+            touchId = undefined;
+            held = 0;
+            dragging = false;
+            dragAxis = null;
+            blockCol = 0;
+            blockRow = 0;
+            blockSteps = 0;
+        };
+        catcher.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+            if (touchId !== undefined || !this.built || this.locked || this.won) return;
+            touchId = e.getID();
             const loc = e.getUILocation();
-            const dx = loc.x - this.swipeStart.x;
-            const dy = loc.y - this.swipeStart.y;
-            const dist = Math.max(Math.abs(dx), Math.abs(dy));
-            if (this.won || this.locked) return;
-            if (dist >= 52) {
-                this.handleSwipe(dx, dy);
-            } else if (dist < 36 && value > 0) {
-                this.handleTileTap(value);
-            }
-        });
-        catcher.on(Node.EventType.TOUCH_CANCEL, () => {
-            if (this.klotski) {
-                if (this.dragBlockId > 0) this.pressBlock(this.dragBlockId, false);
-                this.dragBlockId = -1;
+            const local = boardTransform.convertToNodeSpaceAR(new Vec3(loc.x, loc.y, 0));
+            start.set(local.x, local.y);
+            from = this.cellAt(loc.x, loc.y, this.klotski);
+            held = from < 0 ? 0 : (this.klotski ? this.occupancy[from] : this.values[from]);
+            if (this.tutorial && held !== this.tutorialHint?.value) {
+                touchId = undefined;
+                held = 0;
                 return;
             }
-            if (held > 0) this.pressTile(held, false);
-            held = -1;
+            line = !this.klotski && held > 0 ? this.tileLine(from) : [];
+            if (held > 0) Sound.play('pickup');
+            press(true);
         });
+        catcher.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
+            if (touchId !== e.getID() || held <= 0) return;
+            if (this.swapMode) return;
+            if (this.locked || this.won || this.finished) {
+                this.cancelBoardGesture();
+                return;
+            }
+            const loc = e.getUILocation();
+            const local = boardTransform.convertToNodeSpaceAR(new Vec3(loc.x, loc.y, 0));
+            const dx = local.x - start.x;
+            const dy = local.y - start.y;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) >= startThreshold) dragging = true;
+            if (dragging) preview(dx, dy);
+        });
+        const finishTouch = (e: EventTouch, cancelled = false) => {
+            if (touchId !== e.getID()) return;
+            const loc = e.getUILocation();
+            const local = boardTransform.convertToNodeSpaceAR(new Vec3(loc.x, loc.y, 0));
+            const dx = local.x - start.x;
+            const dy = local.y - start.y;
+            const distance = Math.max(Math.abs(dx), Math.abs(dy));
+            const id = held;
+            if (this.swapMode) {
+                this.cancelBoardGesture();
+                if (!cancelled && distance < startThreshold) this.selectSwapTile(id);
+                return;
+            }
+            const wasDragged = dragging || distance >= startThreshold;
+            const allowed = id > 0 && wasDragged && preview(dx, dy);
+            const dropDistance = this.klotski ? Math.abs(dragAxis === 'x' ? dx : dy) : distance;
+            // Cocos dispatches TOUCH_CANCEL when the finger is released outside the board.
+            const enoughDistance = cancelled && this.klotski ? dropDistance > 0 : dropDistance >= dropThreshold;
+            const commit = allowed && enoughDistance && !this.locked && !this.won && !this.finished;
+            const moveCol = blockCol;
+            const moveRow = blockRow;
+            const moveSteps = blockSteps;
+            dragging = wasDragged;
+            if (commit) dragging = false;
+            this.cancelBoardGesture();
+            if (this.locked || this.won || this.finished) return;
+            if (id <= 0) {
+                if (!cancelled && !this.klotski && distance >= 52) this.handleSwipe(dx, dy);
+            } else if (commit && this.klotski) {
+                this.moveBlock(this.blocks.get(id)!, moveCol, moveRow, moveSteps);
+            } else if (commit) {
+                this.slideLine(from, this.emptyIndex, true);
+            } else if (!cancelled && !wasDragged) {
+                if (this.tutorial && (this.klotski || this.tutorialStep !== 0)) return;
+                if (this.klotski) this.tapBlock(id);
+                else this.handleTileTap(id);
+            }
+        };
+        catcher.on(Node.EventType.TOUCH_END, finishTouch);
+        catcher.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => {
+            if (touchId !== e.getID()) return;
+            if (this.klotski) finishTouch(e, true);
+            else this.cancelBoardGesture();
+        });
+    }
+
+    private buildKlotskiExit(board: Node): void {
+        const goal = levelPieces(this.level).find((p) => p.id === 1)!;
+        const y = ((this.level.rows - goal.h) / 2 - this.level.exitRow!) * this.step;
+        const height = goal.h * this.step - this.gapPx;
+        const exit = makeNode(board, 'Exit', this.boardW / 2 - 5, y, 34, height);
+        const g = exit.addComponent(Graphics);
+        g.fillColor = rgba(0x0A051D, 255);
+        g.rect(-24, -height / 2, 40, height);
+        g.fill();
+        g.strokeColor = rgba(C.gold, 255);
+        g.lineWidth = 4;
+        g.moveTo(-24, height / 2);
+        g.lineTo(14, height / 2);
+        g.moveTo(-24, -height / 2);
+        g.lineTo(14, -height / 2);
+        g.stroke();
+        addText(exit, '出\n口\n→', 2, 0, 16, C.gold, { bold: true, width: 30, height: 90 });
     }
 
     private paintWall(g: Graphics, x: number, y: number): void {
@@ -409,13 +619,190 @@ export class GameLayer extends Component {
     }
 
     private buildFooter(): void {
-        addButton(this.node, 0, -390, 470, 92, '重新排列', 'ghost', () => this.restart(), { icon: 'refresh', fontSize: 30, textOffsetX: 22 });
+        const footer = makeNode(this.node, 'Footer', 0, 0, FW, FH);
+        this.footer = footer;
+        const buttonWidth = this.klotski ? 290 : 204;
+        const buttonX = this.klotski ? 160 : 220;
+        addButton(footer, -buttonX, -390, buttonWidth, 92, this.klotski ? '重新开始' : '重新排列', 'ghost', () => this.restart(), { fontSize: 25 });
+        if (!this.klotski) addButton(footer, 0, -390, buttonWidth, 92, '换位 · 广告 30 秒', 'ghost', () => this.toggleSwap(), { fontSize: 19 });
+        addButton(footer, buttonX, -390, buttonWidth, 92, '提示 · 广告 30 秒', 'primary', () => this.showRewardAd(), { fontSize: this.klotski ? 23 : 19 });
         addText(
-            this.node,
-            this.klotski ? '拖动方块 · 滑入空位' : '点击空格旁的方块 · 或滑动棋盘',
+            footer,
+            this.klotski ? '移动方块，让数字 1 从右侧出口离开' : '点击或朝空格拖动 · 同行同列可连移',
             0, -470, 21, 0x8C80B4, { width: 660 }, 240,
         );
-        addText(this.node, `三星目标 ≤ ${this.level.stars3} 步`, 0, -512, 17, C.gold, { width: 400 }, 210);
+        addText(footer, `三星条件 · ${this.level.stars3} 步内完成`, 0, -512, 21, C.gold, { width: 600 }, 255);
+        addText(footer, `二星 ≤ ${this.level.stars2} 步 · 完成即可获得一星`, 0, -546, 17, 0xB7A9D9, { width: 600 }, 235);
+        this.hintText = addText(footer, '', 0, -588, 21, C.gold, { width: 660, bold: true });
+    }
+
+    private toggleSwap(): void {
+        if (this.tutorial || this.klotski || !this.built || this.locked || this.won || this.finished) return;
+        this.cancelBoardGesture();
+        if (this.swapMode) {
+            this.cancelSwap();
+            return;
+        }
+        if (!this.swapAvailable) {
+            this.showRewardAd('swap');
+            return;
+        }
+        this.clearHint();
+        this.swapMode = true;
+        Sound.play('tap');
+        if (this.hintText) setText(this.hintText, '选择两个数字方块换位 · 再点换位可取消');
+    }
+
+    private cancelSwap(): void {
+        if (!this.swapMode) return;
+        this.swapMode = false;
+        this.swapSelectedValue = 0;
+        if (this.swapMarker) this.swapMarker.destroy();
+        this.swapMarker = null;
+        if (this.hintText) setText(this.hintText, '');
+    }
+
+    private selectSwapTile(value: number): void {
+        if (!this.swapMode || this.klotski || this.locked || this.won || this.finished || !this.tiles.has(value)) return;
+        if (this.swapSelectedValue > 0 && this.swapSelectedValue !== value) {
+            this.swapTiles(this.swapSelectedValue, value);
+            return;
+        }
+        if (this.swapMarker) this.swapMarker.destroy();
+        this.swapMarker = null;
+        this.swapSelectedValue = this.swapSelectedValue === value ? 0 : value;
+        if (this.swapSelectedValue > 0 && this.board) {
+            this.swapMarker = makeNode(this.board, 'SwapSelection', 0, 0, this.boardW, this.boardH);
+            this.drawHintMarker(this.swapMarker, value, '');
+        }
+        if (this.hintText) setText(this.hintText, this.swapSelectedValue > 0
+            ? `已选数字 ${value}，请选择另一个方块`
+            : '选择两个数字方块换位 · 再点换位可取消');
+    }
+
+    private swapTiles(first: number, second: number): void {
+        if (!this.swapAvailable || this.klotski || this.locked || this.won || this.finished || first === second || first <= 0 || second <= 0) return;
+        const firstIndex = this.values.indexOf(first);
+        const secondIndex = this.values.indexOf(second);
+        if (firstIndex < 0 || secondIndex < 0) return;
+        this.swapAvailable = false;
+        this.cancelSwap();
+        this.clearHint();
+        this.values[firstIndex] = second;
+        this.values[secondIndex] = first;
+        this.tileHintRoute.advance(this.values);
+        this.moves++;
+        this.locked = true;
+        if (!this.started) {
+            this.started = true;
+            this.running = true;
+        }
+        this.refreshMoves();
+        Sound.play('slide');
+        for (const [value, index] of [[first, secondIndex], [second, firstIndex]]) {
+            const tile = this.tiles.get(value)!;
+            Tween.stopAllByTarget(tile.root);
+            tween(tile.root).to(0.2, { position: this.cellPosition(index) }, { easing: 'quadInOut' }).start();
+        }
+        this.scheduleOnce(() => {
+            if (this.finished) return;
+            this.paintLook(first, secondIndex === this.solutionIndex(first));
+            this.paintLook(second, firstIndex === this.solutionIndex(second));
+            this.locked = false;
+            if (this.solvedFrom(this.values)) this.onWin();
+        }, 0.21);
+    }
+
+    private showRewardAd(reward: 'hint' | 'swap' = 'hint'): void {
+        if (this.tutorial || !this.built || this.locked || this.won || this.finished || this.adLayer) return;
+        if (reward === 'swap' && this.klotski) return;
+        this.cancelSwap();
+        this.cancelBoardGesture();
+        this.adWasRunning = this.running;
+        this.running = false;
+        this.locked = true;
+        this.adRemaining = 30;
+        this.adReward = reward;
+        this.pendingHint = reward === 'hint' && !this.klotski ? this.tileHintRoute.next(this.level.cols) : null;
+        this.hintSearch = reward === 'hint' && this.klotski ? findKlotskiHint(this.level, Array.from(this.blocks.values())) : null;
+        const layer = makeNode(this.node, 'RewardAd', 0, 0, FW, FH);
+        this.adLayer = layer;
+        layer.addComponent(BlockInputEvents);
+        const shade = layer.addComponent(Graphics);
+        shade.fillColor = rgba(0x030109, 225);
+        shade.rect(-FW / 2, -FH / 2, FW, FH);
+        shade.fill();
+        // Countdown placeholder until a rewarded-ad provider and ad unit are supplied.
+        const card = addGlass(layer, 0, 0, 600, 380, 36, 20, 40);
+        const rewardName = reward === 'swap' ? '换位' : '提示';
+        addText(card, `广告${rewardName}`, 0, 120, 34, 0xFFFFFF, { width: 550, bold: true });
+        addText(card, reward === 'swap' ? '倒计时结束后，获得一次换位机会' : '倒计时结束后，获得下一步提示', 0, 65, 21, 0xB7A9D9, { width: 520 });
+        this.adCountdown = addText(card, `30 秒后解锁${rewardName}`, 0, -10, 32, C.gold, { width: 520, bold: true });
+        addButton(card, 0, -116, 300, 64, `关闭 · 放弃${rewardName}`, 'ghost', () => this.closeRewardAd(false), { fontSize: 22 });
+    }
+
+    private closeRewardAd(reward: boolean): void {
+        const layer = this.adLayer;
+        if (!layer) return;
+        const hint = this.pendingHint;
+        this.adLayer = null;
+        this.adCountdown = null;
+        this.hintSearch = null;
+        this.pendingHint = null;
+        killTweens(layer);
+        layer.destroy();
+        this.locked = this.won || this.finished;
+        this.running = this.adWasRunning && !this.appHidden && !this.locked;
+        this.adWasRunning = false;
+        if (reward && this.adRemaining === 0 && !this.locked) {
+            if (this.adReward === 'swap') {
+                this.swapAvailable = true;
+                this.toggleSwap();
+            } else if (hint) this.showMoveHint(hint);
+            else if (this.hintText) setText(this.hintText, '暂时无法生成提示，请稍后再试');
+        }
+    }
+
+    private showMoveHint(hint: MoveHint): void {
+        this.clearHint();
+        if (!this.board) return;
+        this.hintMarker = makeNode(this.board, 'MoveHint', 0, 0, this.boardW, this.boardH);
+        if (hint.swapWith !== undefined) {
+            this.drawHintMarker(this.hintMarker, hint.value, '↔');
+            this.drawHintMarker(this.hintMarker, hint.swapWith, '↔');
+            if (this.hintText) setText(this.hintText, `使用换位，交换数字 ${hint.value} 和 ${hint.swapWith}`);
+            return;
+        }
+        const arrow = hint.dx > 0 ? '→' : hint.dx < 0 ? '←' : hint.dy > 0 ? '↓' : '↑';
+        this.drawHintMarker(this.hintMarker, hint.value, arrow);
+        const direction = hint.dx > 0 ? '右' : hint.dx < 0 ? '左' : hint.dy > 0 ? '下' : '上';
+        const block = this.klotski ? this.blocks.get(hint.value) : null;
+        const exiting = block?.id === 1 && hint.dx === 1 && block.x + block.w === this.level.cols && block.y === this.level.exitRow;
+        if (this.hintText) setText(this.hintText, exiting ? '将数字 1 向右拖出出口' : `将数字 ${hint.value} 向${direction}移动一格`);
+    }
+
+    private drawHintMarker(parent: Node, value: number, arrow: string): void {
+        const block = this.klotski ? this.blocks.get(value) : null;
+        const entry = block || this.tiles.get(value);
+        if (!entry) return;
+        const width = block ? block.wPx : this.tilePx;
+        const height = block ? block.hPx : this.tilePx;
+        const position = entry.root.position;
+        const marker = makeNode(parent, 'Highlight', position.x, position.y, width + 12, height + 12);
+        const g = marker.addComponent(Graphics);
+        g.strokeColor = rgba(C.gold, 255);
+        g.lineWidth = 5;
+        g.roundRect(-width / 2 - 5, -height / 2 - 5, width + 10, height + 10, 20);
+        g.stroke();
+        if (arrow) addText(marker, arrow, 0, height / 2 - 24, 32, C.gold, { width: 64, bold: true });
+    }
+
+    private clearHint(): void {
+        if (this.hintMarker) {
+            this.hintMarker.destroy();
+            this.hintMarker = null;
+        }
+        if (this.hintText) setText(this.hintText, '');
     }
 
     private buildTiles(): void {
@@ -464,24 +851,29 @@ export class GameLayer extends Component {
     }
 
     private blockCenter(p: KlotskiBlock): Vec3 {
-        const base = this.cellPosition(p.y * this.level.cols + p.x);
-        return new Vec3(base.x + (p.w - 1) * this.step / 2, base.y - (p.h - 1) * this.step / 2, 0);
+        return new Vec3(
+            (p.x + (p.w - this.level.cols) / 2) * this.step,
+            ((this.level.rows - p.h) / 2 - p.y) * this.step,
+            0,
+        );
     }
 
-    private paintBlockLook(p: KlotskiBlock, placed: boolean): void {
+    private paintBlockLook(p: KlotskiBlock): void {
         const g = p.art.getComponent(Graphics);
         if (!g) return;
         g.clear();
-        paintBlock(g, p.wPx, p.hPx, p.id, placed, this.blocks.size);
-    }
-
-    private isBlockPlaced(p: KlotskiBlock): boolean {
-        return p.x === p.targetX && p.y === p.targetY;
+        paintBlock(g, p.wPx, p.hPx, p.id, false, this.blocks.size);
+        if (p.id === 1) {
+            g.strokeColor = rgba(C.gold, 255);
+            g.lineWidth = 3;
+            g.roundRect(-p.wPx / 2 + 2, -p.hPx / 2 + 2, p.wPx - 4, p.hPx - 4, Math.min(p.wPx, p.hPx) * 0.2);
+            g.stroke();
+        }
     }
 
     private writeBlockCells(p: KlotskiBlock): void {
         for (let r = p.y; r < p.y + p.h; r++) {
-            for (let c = p.x; c < p.x + p.w; c++) {
+            for (let c = p.x; c < Math.min(p.x + p.w, this.level.cols); c++) {
                 this.occupancy[r * this.level.cols + c] = p.id;
             }
         }
@@ -489,7 +881,7 @@ export class GameLayer extends Component {
 
     private clearBlockCells(p: KlotskiBlock): void {
         for (let r = p.y; r < p.y + p.h; r++) {
-            for (let c = p.x; c < p.x + p.w; c++) {
+            for (let c = p.x; c < Math.min(p.x + p.w, this.level.cols); c++) {
                 this.occupancy[r * this.level.cols + c] = 0;
             }
         }
@@ -504,12 +896,15 @@ export class GameLayer extends Component {
         });
     }
 
-    private canMoveBlock(p: KlotskiBlock, dx: number, dy: number): boolean {
+    private canMoveBlock(p: KlotskiBlock, dx: number, dy: number, allowExit = true): boolean {
         const nx = p.x + dx;
         const ny = p.y + dy;
-        if (nx < 0 || ny < 0 || nx + p.w > this.level.cols || ny + p.h > this.level.rows) return false;
+        if (nx < 0 || ny < 0 || ny + p.h > this.level.rows) return false;
+        if (nx + p.w > this.level.cols) {
+            if (!allowExit || p.id !== 1 || dy !== 0 || ny !== this.level.exitRow || nx > this.level.cols) return false;
+        }
         for (let r = ny; r < ny + p.h; r++) {
-            for (let c = nx; c < nx + p.w; c++) {
+            for (let c = nx; c < Math.min(nx + p.w, this.level.cols); c++) {
                 const index = r * this.level.cols + c;
                 if (this.level.blocked.indexOf(index) >= 0) return false;
                 const v = this.occupancy[index];
@@ -519,6 +914,14 @@ export class GameLayer extends Component {
         return true;
     }
 
+    private blockTravelLimit(p: KlotskiBlock, dx: number, dy: number): number {
+        if (Math.abs(dx) + Math.abs(dy) !== 1) return 0;
+        let steps = 0;
+        // Check every intermediate position so a long drag cannot jump over an obstacle.
+        while (this.canMoveBlock(p, dx * (steps + 1), dy * (steps + 1))) steps++;
+        return steps;
+    }
+
     private applyBlockMove(p: KlotskiBlock, dx: number, dy: number): void {
         this.clearBlockCells(p);
         p.x += dx;
@@ -526,16 +929,9 @@ export class GameLayer extends Component {
         this.writeBlockCells(p);
     }
 
-    private countBlocksOffTarget(): number {
-        let off = 0;
-        this.blocks.forEach((p) => {
-            if (!this.isBlockPlaced(p)) off++;
-        });
-        return off;
-    }
-
     private isKlotskiSolved(): boolean {
-        return this.countBlocksOffTarget() === 0;
+        const goal = this.blocks.get(1);
+        return !!goal && goal.y === this.level.exitRow && goal.x >= this.level.cols;
     }
 
     private legalDirections(p: KlotskiBlock): Array<[number, number]> {
@@ -547,72 +943,9 @@ export class GameLayer extends Component {
         return dirs;
     }
 
-    private scrambleKlotski(): void {
-        const pieces = Array.from(this.blocks.values());
-        const minOff = Math.max(4, Math.min(pieces.length - 1, Math.ceil(pieces.length * 0.6)));
-        let fallback: { occ: number[]; anchors: Array<[number, number]>; off: number } | null = null;
-        for (let attempt = 0; attempt < 60; attempt++) {
-            this.resetKlotskiState();
-            this.randomWalkKlotski(this.level.scramble);
-            const off = this.countBlocksOffTarget();
-            if (!this.isKlotskiSolved() && off >= minOff) return;
-            if (!fallback || off > fallback.off) {
-                fallback = {
-                    occ: this.occupancy.slice(),
-                    anchors: pieces.map((p) => [p.x, p.y] as [number, number]),
-                    off,
-                };
-            }
-        }
-        if (fallback) {
-            this.occupancy = fallback.occ;
-            for (let i = 0; i < pieces.length; i++) {
-                pieces[i].x = fallback.anchors[i][0];
-                pieces[i].y = fallback.anchors[i][1];
-            }
-        }
-        if (this.isKlotskiSolved()) this.randomWalkKlotski(10);
-    }
-
-    private randomWalkKlotski(steps: number): void {
-        const pieces = Array.from(this.blocks.values());
-        const dirs: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        let lastId = -1;
-        let lastDx = 0;
-        let lastDy = 0;
-        for (let i = 0; i < steps; i++) {
-            let options: Array<{ p: KlotskiBlock; dx: number; dy: number }> = [];
-            for (let k = 0; k < pieces.length; k++) {
-                const p = pieces[k];
-                for (let d = 0; d < dirs.length; d++) {
-                    const dx = dirs[d][0];
-                    const dy = dirs[d][1];
-                    if (lastId === p.id && dx === -lastDx && dy === -lastDy) continue;
-                    if (this.canMoveBlock(p, dx, dy)) options.push({ p, dx, dy });
-                }
-            }
-            if (options.length === 0) {
-                for (let k = 0; k < pieces.length; k++) {
-                    const p = pieces[k];
-                    for (let d = 0; d < dirs.length; d++) {
-                        const dx = dirs[d][0];
-                        const dy = dirs[d][1];
-                        if (this.canMoveBlock(p, dx, dy)) options.push({ p, dx, dy });
-                    }
-                }
-            }
-            if (options.length === 0) break;
-            const pick = options[Math.floor(Math.random() * options.length)];
-            this.applyBlockMove(pick.p, pick.dx, pick.dy);
-            lastId = pick.p.id;
-            lastDx = pick.dx;
-            lastDy = pick.dy;
-        }
-    }
-
     private placeBlock(p: KlotskiBlock, animate: boolean, delay: number): void {
         p.root.setPosition(this.blockCenter(p));
-        this.paintBlockLook(p, this.isBlockPlaced(p));
+        this.paintBlockLook(p);
         if (animate) {
             p.art.setScale(0.4, 0.4, 1);
             p.glow.opacity = 90;
@@ -625,7 +958,7 @@ export class GameLayer extends Component {
     }
 
     private dealKlotski(): void {
-        this.scrambleKlotski();
+        this.resetKlotskiState();
         const pieces = Array.from(this.blocks.values());
         for (let i = 0; i < pieces.length; i++) {
             this.placeBlock(pieces[i], true, 0.05 + i * 0.012);
@@ -667,35 +1000,25 @@ export class GameLayer extends Component {
         if (!p) return;
         const dirs = this.legalDirections(p);
         if (dirs.length === 1) {
-            this.moveBlockOneStep(p, dirs[0][0], dirs[0][1]);
+            this.moveBlock(p, dirs[0][0], dirs[0][1]);
         } else {
             this.nudgeBlock(p);
             Sound.play('nope');
         }
     }
 
-    private swipeBlock(id: number, dx: number, dy: number): void {
+    private moveBlock(p: KlotskiBlock, dx: number, dy: number, steps = 1): void {
         if (this.locked || this.won) return;
-        const p = this.blocks.get(id);
-        if (!p) return;
-        let stepX = 0;
-        let stepY = 0;
-        if (Math.abs(dx) > Math.abs(dy)) stepX = dx > 0 ? 1 : -1;
-        else stepY = dy > 0 ? -1 : 1;
-        if (stepX === 0 && stepY === 0) return;
-        this.moveBlockOneStep(p, stepX, stepY);
-    }
-
-    private moveBlockOneStep(p: KlotskiBlock, dx: number, dy: number): void {
-        if (this.locked || this.won) return;
-        if (!this.canMoveBlock(p, dx, dy)) {
+        if (steps < 1 || !Number.isInteger(steps) || steps > this.blockTravelLimit(p, dx, dy)) {
             this.nudgeBlock(p);
             Sound.play('nope');
             return;
         }
-        const wasPlaced = this.isBlockPlaced(p);
-        this.applyBlockMove(p, dx, dy);
-        this.moves++;
+        const exiting = p.id === 1 && p.x + dx * steps + p.w > this.level.cols;
+        this.clearHint();
+        if (exiting) steps = this.level.cols - p.x;
+        this.applyBlockMove(p, dx * steps, dy * steps);
+        this.moves += steps;
         this.locked = true;
         if (!this.started) {
             this.started = true;
@@ -703,22 +1026,18 @@ export class GameLayer extends Component {
         }
         this.refreshMoves();
         Sound.play('slide');
+        if (exiting) tween(p.glow).to(0.18, { opacity: 0 }).start();
         Tween.stopAllByTarget(p.root);
         tween(p.root)
-            .to(0.14, { position: this.blockCenter(p) }, { easing: 'quadOut' })
-            .call(() => this.finishBlockMove(p, wasPlaced))
+            .to(exiting ? 0.2 : 0.14, { position: this.blockCenter(p) }, { easing: 'quadOut' })
+            .call(() => this.finishBlockMove(p))
             .start();
     }
 
-    private finishBlockMove(p: KlotskiBlock, wasPlaced: boolean): void {
-        const placed = this.isBlockPlaced(p);
-        this.paintBlockLook(p, placed);
-        if (placed && !wasPlaced) {
-            const center = this.blockCenter(p);
-            this.sparkAtPoint(center.x, center.y, p.id, Math.max(p.wPx, p.hPx) * 0.34);
-            Sound.play('place');
-        }
+    private finishBlockMove(p: KlotskiBlock): void {
+        this.paintBlockLook(p);
         this.locked = false;
+        if (this.advanceTutorial()) return;
         if (this.isKlotskiSolved()) this.onWin();
     }
 
@@ -730,7 +1049,7 @@ export class GameLayer extends Component {
             tween(p.glow).to(0.14, { opacity: 90 }).start();
         });
         this.scheduleOnce(() => {
-            this.scrambleKlotski();
+            this.resetKlotskiState();
             const pieces = Array.from(this.blocks.values());
             for (let i = 0; i < pieces.length; i++) {
                 this.placeBlock(pieces[i], true, (i) * 0.012);
@@ -799,6 +1118,7 @@ export class GameLayer extends Component {
                 vals[this.cells[i]] = i === this.cells.length - 1 ? 0 : i + 1;
             }
             let empty = this.cells[this.cells.length - 1];
+            const hintStates = [vals.slice()];
             let prev = -1;
             for (let i = 0; i < this.level.scramble; i++) {
                 let options = this.neighborsIn(vals, empty).filter((n) => n !== prev);
@@ -809,12 +1129,14 @@ export class GameLayer extends Component {
                 vals[pick] = 0;
                 prev = empty;
                 empty = pick;
+                hintStates.push(vals.slice());
             }
             let inPlace = 0;
             for (let v = 1; v <= this.tileCount; v++) {
                 if (vals[this.cells[v - 1]] === v) inPlace++;
             }
             last = vals;
+            this.tileHintRoute.reset(hintStates);
             if (!this.solvedFrom(vals) && inPlace <= Math.max(3, Math.floor(this.tileCount * 0.3))) {
                 return vals;
             }
@@ -872,31 +1194,30 @@ export class GameLayer extends Component {
         }
     }
 
+    private tileLine(from: number): number[] {
+        const gap = this.emptyIndex;
+        const cols = this.level.cols;
+        const sameRow = Math.floor(from / cols) === Math.floor(gap / cols);
+        if (from < 0 || from === gap || (!sameRow && from % cols !== gap % cols)) return [];
+        const stride = Math.sign(gap - from) * (sameRow ? 1 : cols);
+        const line: number[] = [];
+        for (let index = from; index !== gap; index += stride) {
+            if (this.values[index] <= 0) return [];
+            line.push(index);
+        }
+        return line;
+    }
+
     private handleTileTap(value: number): void {
         if (this.locked || this.won) return;
         const from = this.values.indexOf(value);
         if (from < 0) return;
-        const gap = this.emptyIndex;
-        const cols = this.level.cols;
-        const sameRow = Math.floor(from / cols) === Math.floor(gap / cols);
-        const sameCol = from % cols === gap % cols;
-        if (from === gap || (!sameRow && !sameCol)) {
+        if (!this.tileLine(from).length) {
             this.nudge(value);
             Sound.play('nope');
             return;
         }
-        const delta = from - gap;
-        const unit = sameRow ? 1 : cols;
-        const dir = delta > 0 ? 1 : -1;
-        const count = Math.abs(delta) / unit;
-        for (let k = 1; k <= count; k++) {
-            if (this.values[gap + dir * unit * k] < 0) {
-                this.nudge(value);
-                Sound.play('nope');
-                return;
-            }
-        }
-        this.slideLine(from, gap);
+        this.slideLine(from, this.emptyIndex);
     }
 
     private handleSwipe(dx: number, dy: number): void {
@@ -921,13 +1242,15 @@ export class GameLayer extends Component {
         this.slideLine(from, gap);
     }
 
-    private slideLine(from: number, gap: number): void {
+    private slideLine(from: number, gap: number, together = false): void {
+        this.clearHint();
         const delta = from - gap;
         const sameRow = Math.floor(from / this.level.cols) === Math.floor(gap / this.level.cols);
         const unit = sameRow ? 1 : this.level.cols;
         const count = Math.abs(delta) / unit;
         const dir = delta > 0 ? 1 : -1;
         const snapshot = this.values.slice();
+        const hintState = snapshot.slice();
         const moved: Array<{ value: number; from: number; to: number }> = [];
 
         for (let k = 1; k <= count; k++) {
@@ -936,6 +1259,9 @@ export class GameLayer extends Component {
             const target = gap + dir * unit * (k - 1);
             moved.push({ value, from: index, to: target });
             this.values[target] = value;
+            hintState[target] = value;
+            hintState[index] = 0;
+            this.tileHintRoute.advance(hintState);
         }
         this.values[from] = 0;
         this.emptyIndex = from;
@@ -952,7 +1278,7 @@ export class GameLayer extends Component {
         for (let k = 0; k < moved.length; k++) {
             const m = moved[k];
             const entry = this.tiles.get(m.value)!;
-            const delay = k * 0.05;
+            const delay = together ? 0 : k * 0.05;
             total = Math.max(total, delay + 0.14);
             Tween.stopAllByTarget(entry.root);
             tween(entry.root)
@@ -973,7 +1299,7 @@ export class GameLayer extends Component {
                 }
             }
             this.locked = false;
-            if (this.solvedFrom(this.values)) this.onWin();
+            if (!this.advanceTutorial() && this.solvedFrom(this.values)) this.onWin();
         }, total + 0.03);
     }
 
@@ -1063,6 +1389,37 @@ export class GameLayer extends Component {
     }
 
     update(dt: number): void {
+        if (this.appHidden) return;
+        if (this.tutorialSearch) {
+            const result = this.tutorialSearch.next();
+            if (result.done) {
+                this.tutorialSearch = null;
+                this.tutorialHint = result.value;
+                if (this.tutorial && result.value) {
+                    this.showMoveHint(result.value);
+                    this.tutorial.show('华容道教学 · 拖动让路',
+                        `按住高亮的数字 ${result.value.value}，向${this.tutorialDirection(result.value)}拖动。\n为大块数字 1 腾出通向右侧出口的空间。`, () => this.finishTutorial());
+                } else if (this.tutorial) {
+                    this.tutorialStep = 1;
+                    this.showTutorialStep();
+                }
+            }
+        }
+        if (this.tutorial) return;
+        if (this.adLayer) {
+            if (this.hintSearch) {
+                const result = this.hintSearch.next();
+                if (result.done) {
+                    this.pendingHint = result.value;
+                    this.hintSearch = null;
+                }
+            }
+            this.adRemaining = Math.max(0, this.adRemaining - Math.min(dt, 0.25));
+            const rewardName = this.adReward === 'swap' ? '换位' : '提示';
+            if (this.adCountdown) setText(this.adCountdown, this.adRemaining > 0 ? `${Math.ceil(this.adRemaining)} 秒后解锁${rewardName}` : '正在准备提示…');
+            if (this.adRemaining === 0 && !this.hintSearch) this.closeRewardAd(true);
+            return;
+        }
         if (!this.built || this.won || !this.running) return;
         this.elapsed += dt * 1000;
         const sec = Math.floor(this.elapsed / 1000);
@@ -1073,7 +1430,11 @@ export class GameLayer extends Component {
     }
 
     private restart(): void {
-        if (this.locked && !this.won) return;
+        if (this.tutorial || (this.locked && !this.won)) return;
+        this.swapAvailable = false;
+        this.cancelSwap();
+        this.clearHint();
+        this.cancelBoardGesture();
         Sound.playMusic('game');
         Sound.play('shuffle');
         if (this.winLayer) this.closeWinLayer();
@@ -1202,7 +1563,7 @@ export class GameLayer extends Component {
         addSparkle(card, 228, 288, 12, 0xFFD36A, 200);
 
         addText(card, finalLevel ? '全部完成！' : `第 ${this.level.id} 关完成`, 0, 258, finalLevel ? 56 : 52, 0xFFF7EC, { bold: true, width: 600, shadow: true });
-        addText(card, finalLevel ? `所有 ${LEVELS.length} 张地图全部通关！` : '数字全部归位，继续前进吧', 0, 96, 23, 0xB7A9D9, { width: 520 }, 235);
+        addText(card, `三星 ≤ ${this.level.stars3} 步 · 二星 ≤ ${this.level.stars2} 步`, 0, 96, 21, 0xB7A9D9, { width: 520 }, 235);
 
         for (let i = 0; i < 3; i++) {
             const star = addStar(card, -76 + i * 76, 160, 56, i < stars, C.gold, i < stars ? 255 : 120);
@@ -1311,6 +1672,10 @@ export class GameLayer extends Component {
 
     private leave(): void {
         if (this.finished) return;
+        this.tutorialSearch = null;
+        this.cancelSwap();
+        this.closeRewardAd(false);
+        this.cancelBoardGesture();
         this.finished = true;
         Sound.play('back');
         this.running = false;
@@ -1323,11 +1688,17 @@ export class GameLayer extends Component {
     }
 
     onDisable(): void {
+        this.cancelSwap();
+        this.closeRewardAd(false);
+        this.cancelBoardGesture();
         game.off(Game.EVENT_HIDE, this.onAppHide, this);
         game.off(Game.EVENT_SHOW, this.onAppShow, this);
     }
 
     private onAppHide(): void {
+        this.cancelSwap();
+        this.appHidden = true;
+        this.cancelBoardGesture();
         if (this.running && !this.won) {
             this.wasRunning = true;
             this.running = false;
@@ -1335,6 +1706,7 @@ export class GameLayer extends Component {
     }
 
     private onAppShow(): void {
+        this.appHidden = false;
         if (this.wasRunning && !this.won && !this.winLayer) {
             this.wasRunning = false;
             this.running = true;
@@ -1342,6 +1714,8 @@ export class GameLayer extends Component {
     }
 
     onDestroy(): void {
+        this.tutorialSearch = null;
+        this.hintSearch = null;
         game.off(Game.EVENT_HIDE, this.onAppHide, this);
         game.off(Game.EVENT_SHOW, this.onAppShow, this);
     }

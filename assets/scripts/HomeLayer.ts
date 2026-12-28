@@ -1,5 +1,5 @@
 import {
-    _decorator, BlockInputEvents, Color, Component, Graphics, Label, Node, Tween, UIOpacity, Vec3, tween,
+    _decorator, BlockInputEvents, Color, Component, Graphics, Label, Node, Tween, Vec3, tween,
 } from 'cc';
 import { Sound } from './Sfx';
 import { saveMuted, saveVolume } from './Store';
@@ -31,16 +31,18 @@ interface Drifter {
 @ccclass('HomeLayer')
 export class HomeLayer extends Component {
     private onPlay: (() => void) | null = null;
+    private onTutorial: (() => void) | null = null;
     private floaters: FloatTile[] = [];
     private drifters: Drifter[] = [];
     private soundIconNode: Node | null = null;
     private volumeLabel: Label | null = null;
-    private helpModal: Node | null = null;
+    private settingsModal: Node | null = null;
     private time = 0;
     private built = false;
 
-    build(onPlay: () => void): void {
+    build(onPlay: () => void, onTutorial: () => void): void {
         this.onPlay = onPlay;
+        this.onTutorial = onTutorial;
         this.buildDecor();
         this.buildLogo();
         this.buildHero();
@@ -143,7 +145,7 @@ export class HomeLayer extends Component {
         this.volumeLabel = volumeButton.getComponentInChildren(Label);
         addText(this.node, '音量', 300, 542, 18, 0xA99DD0, { width: 90 });
 
-        addCircleTextButton(this.node, -300, 500, 80, '?', () => this.openHelp(), 40);
+        addCircleTextButton(this.node, -300, 500, 80, '设置', () => this.openSettings(), 22);
 
         addButton(this.node, 0, -380, 600, 124, '选择关卡', 'primary', () => {
             if (this.onPlay) this.onPlay();
@@ -170,24 +172,25 @@ export class HomeLayer extends Component {
         if (!Sound.muted) Sound.play('tap');
     }
 
-    private openHelp(): void {
-        if (this.helpModal) return;
+    private openSettings(): void {
+        if (this.settingsModal) return;
         Sound.play('open');
         Sound.setDucked(true);
-        const modal = makeNode(this.node, 'Help', 0, 0, 720, 1280);
-        this.helpModal = modal;
+        const modal = makeNode(this.node, 'Settings', 0, 0, 720, 1280);
+        this.settingsModal = modal;
         const op = opacityOf(modal, 0);
         const dimNode = makeNode(modal, 'Dim', 0, 0, 720, 1280);
         const dim = dimNode.addComponent(Graphics);
         dim.fillColor = rgba(0x03010A, 228);
         dim.rect(-1200, -1800, 2400, 3600);
         dim.fill();
-        dimNode.on(Node.EventType.TOUCH_END, () => this.closeHelp());
+        dimNode.on(Node.EventType.TOUCH_END, () => this.closeSettings());
         dimNode.addComponent(BlockInputEvents);
 
         glowNode(modal, 0, 0, 390, 0x6A34FF, 1.0);
 
         const card = makeNode(modal, 'Card', 0, 0, 640, 640);
+        card.addComponent(BlockInputEvents);
         const cg = card.addComponent(Graphics);
         cg.fillColor = rgba(0x010006, 90);
         cg.roundRect(-316, -334, 640, 640, 46);
@@ -204,50 +207,35 @@ export class HomeLayer extends Component {
         cg.stroke();
         card.setScale(0.9, 0.9, 1);
 
-        addText(card, '怎么玩', 0, 238, 48, 0xFFF9F0, { bold: true, width: 440, shadow: true });
-        addText(card, '三个小规则，轻松上手', 0, 186, 22, 0xA69AC9, { width: 460 });
-
-        const rows: Array<[number, string]> = [
-            [96, '点击或拖动方块，将它滑入旁边的空位。'],
-            [0, '小方块可连续滑动；1×2 / 2×2 大块一次滑一格。'],
-            [-96, '把所有数字从小到大排好，留出空格，\n就算通关！'],
-        ];
-        const hues = [C.coral, C.cyan, C.magenta];
-        for (let i = 0; i < rows.length; i++) {
-            const y = rows[i][0];
-            const badge = makeNode(card, 'Step', -264, y, 52, 52);
-            const bg = badge.addComponent(Graphics);
-            bg.fillColor = rgba(hues[i], 255);
-            bg.circle(0, 0, 26);
-            bg.fill();
-            bg.strokeColor = rgba(0xFFFFFF, 90);
-            bg.lineWidth = 1.5;
-            bg.circle(0, 0, 24);
-            bg.stroke();
-            addText(badge, String(i + 1), 0, 0, 27, 0xFFFFFF, { bold: true, width: 52, height: 52, shadow: true });
-            addText(card, rows[i][1], 26, y, 22, 0xDCD2F4, {
-                width: 440, align: 'left', wrap: true, lineHeight: 32, height: 92,
-            });
-        }
-        addButton(card, 0, -240, 400, 94, '知道啦', 'primary', () => this.closeHelp(), { fontSize: 31 });
-        addCircleButton(card, 274, 266, 60, 'close', () => this.closeHelp(), 0.9);
+        addText(card, '设置', 0, 238, 48, 0xFFF9F0, { bold: true, width: 440, shadow: true });
+        const soundLabel = addText(card, Sound.muted ? '声音：关闭' : '声音：开启', -90, 100, 28, 0xDCD2F4, { width: 280 });
+        addButton(card, 180, 100, 160, 72, '切换', 'ghost', () => {
+            if (!modal.active) return;
+            this.toggleSound();
+            soundLabel.string = Sound.muted ? '声音：关闭' : '声音：开启';
+        }, { fontSize: 24 });
+        addButton(card, 0, -30, 480, 94, '新手教学', 'primary', () => {
+            if (!modal.active) return;
+            this.closeSettings();
+            if (this.onTutorial) this.onTutorial();
+        }, { fontSize: 31 });
+        addText(card, '重新练习点击、拖动和华容道玩法', 0, -120, 22, 0xA69AC9, { width: 560 });
+        addButton(card, 0, -240, 400, 94, '知道啦', 'primary', () => this.closeSettings(), { fontSize: 31 });
+        addCircleButton(card, 274, 266, 60, 'close', () => this.closeSettings(), 0.9);
         addSparkle(card, -276, 266, 18, C.gold, 190);
 
         tween(op).to(0.2, { opacity: 255 }).start();
         tween(card).to(0.38, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
     }
 
-    private closeHelp(): void {
-        if (!this.helpModal) return;
-        const modal = this.helpModal;
-        this.helpModal = null;
-        const op = modal.getComponent(UIOpacity);
+    private closeSettings(): void {
+        if (!this.settingsModal) return;
+        const modal = this.settingsModal;
+        this.settingsModal = null;
+        modal.active = false;
         Sound.play('close');
         Sound.setDucked(false);
-        if (op) tween(op).to(0.16, { opacity: 0 }).start();
-        this.scheduleOnce(() => {
-            if (modal && modal.isValid) modal.destroy();
-        }, 0.2);
+        modal.destroy();
     }
 
     update(dt: number): void {
@@ -278,8 +266,8 @@ export class HomeLayer extends Component {
     }
 
     onDestroy(): void {
-        if (this.helpModal && this.helpModal.isValid) this.helpModal.destroy();
+        if (this.settingsModal && this.settingsModal.isValid) this.settingsModal.destroy();
         Tween.stopAllByTarget(this.node);
-        this.helpModal = null;
+        this.settingsModal = null;
     }
 }

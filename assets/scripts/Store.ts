@@ -15,6 +15,25 @@ export interface Progress {
 const KEY_PROGRESS = 'numbersort.progress.v1';
 const KEY_MUTED = 'numbersort.muted.v1';
 const KEY_VOLUME = 'numbersort.volume.v1';
+const KEY_TUTORIAL = 'numbersort.tutorial.v1';
+const KEY_KLOTSKI_TUTORIAL = 'numbersort.tutorial.klotski.v1';
+
+export function hasSeenTutorial(klotski = false): boolean {
+    try {
+        return sys.localStorage.getItem(klotski ? KEY_KLOTSKI_TUTORIAL : KEY_TUTORIAL) === '1';
+    } catch (e) { /* ignore */ }
+    return false;
+}
+
+export function saveTutorialSeen(klotski = false): void {
+    try {
+        sys.localStorage.setItem(klotski ? KEY_KLOTSKI_TUTORIAL : KEY_TUTORIAL, '1');
+    } catch (e) { /* ignore */ }
+}
+
+export function resetKlotskiTutorial(): void {
+    try { sys.localStorage.removeItem(KEY_KLOTSKI_TUTORIAL); } catch (e) { /* ignore */ }
+}
 
 export function loadProgress(): Progress {
     try {

@@ -9,6 +9,7 @@ export interface LevelConfig {
     stars2: number;
     scramble: number;
     layout?: number[];
+    exitRow?: number; // Right exit starts at this zero-based row and matches block 1's height.
 }
 
 export const TIER_NAMES = ['入门', '进阶', '挑战', '大师', '华容'];
@@ -47,25 +48,31 @@ export const LEVELS: LevelConfig[] = [
     { id: 18, name: '沙漏', cols: 5, rows: 5, blocked: [11, 12, 13], tier: 4, stars3: 118, stars2: 182, scramble: 380 },
     { id: 19, name: '四柱', cols: 5, rows: 5, blocked: [6, 8, 16, 18], tier: 4, stars3: 108, stars2: 170, scramble: 340 },
     { id: 20, name: '极境', cols: 5, rows: 6, blocked: [], tier: 4, stars3: 215, stars2: 325, scramble: 520 },
+    // Fixed Klotski starts. Optimal cell moves, including the exit: 10, 18, 26, 29, 33.
     {
-        id: 21, name: '初阵', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 85, stars2: 130, scramble: 160,
-        layout: [1, 1, 2, 2, 1, 1, 3, 4, 5, 6, 3, 4, 0, 0, 0, 7],
+        id: 21, name: '启程', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 12, stars2: 18, scramble: 0,
+        exitRow: 1,
+        layout: [1, 1, 0, 5, 1, 1, 0, 0, 2, 3, 4, 4, 2, 3, 0, 6],
     },
     {
-        id: 22, name: '狭道', cols: 4, rows: 5, blocked: [], tier: 5, stars3: 105, stars2: 165, scramble: 200,
-        layout: [1, 1, 2, 2, 1, 1, 3, 4, 5, 5, 3, 4, 6, 7, 8, 9, 0, 0, 0, 0],
+        id: 22, name: '让路', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 22, stars2: 32, scramble: 0,
+        exitRow: 1,
+        layout: [1, 1, 4, 4, 1, 1, 2, 0, 0, 3, 2, 5, 0, 3, 0, 6],
     },
     {
-        id: 23, name: '横阵', cols: 5, rows: 4, blocked: [], tier: 5, stars3: 105, stars2: 165, scramble: 200,
-        layout: [1, 1, 2, 2, 3, 1, 1, 4, 5, 3, 6, 7, 4, 5, 8, 0, 0, 0, 9, 10],
+        id: 23, name: '绕行', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 32, stars2: 46, scramble: 0,
+        exitRow: 1,
+        layout: [1, 1, 0, 0, 1, 1, 4, 4, 0, 0, 2, 3, 5, 6, 2, 3],
     },
     {
-        id: 24, name: '双堡', cols: 5, rows: 5, blocked: [], tier: 5, stars3: 125, stars2: 195, scramble: 240,
-        layout: [1, 1, 2, 2, 3, 1, 1, 2, 2, 4, 5, 6, 7, 8, 4, 9, 10, 7, 11, 11, 0, 0, 0, 0, 0],
+        id: 24, name: '换位', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 36, stars2: 52, scramble: 0,
+        exitRow: 1,
+        layout: [1, 1, 3, 3, 1, 1, 4, 4, 0, 0, 2, 0, 0, 5, 2, 6],
     },
     {
-        id: 25, name: '华容', cols: 5, rows: 6, blocked: [], tier: 5, stars3: 155, stars2: 240, scramble: 300,
-        layout: [1, 1, 2, 2, 3, 1, 1, 4, 5, 3, 6, 7, 4, 5, 8, 6, 7, 9, 10, 8, 11, 12, 9, 10, 13, 0, 0, 0, 0, 0],
+        id: 25, name: '围城', cols: 4, rows: 4, blocked: [], tier: 5, stars3: 40, stars2: 60, scramble: 0,
+        exitRow: 1,
+        layout: [1, 1, 0, 0, 1, 1, 4, 4, 5, 2, 3, 0, 0, 2, 3, 6],
     },
 ];
 

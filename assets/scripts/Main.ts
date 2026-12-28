@@ -4,7 +4,7 @@ import { HomeLayer } from './HomeLayer';
 import { LevelSelectLayer } from './LevelSelectLayer';
 import { getLevel } from './Levels';
 import { Sound } from './Sfx';
-import { loadMuted, loadVolume } from './Store';
+import { hasSeenTutorial, loadMuted, loadVolume, resetKlotskiTutorial } from './Store';
 import { FH, FW, glowNode, killTweens, lerpHex, makeNode, opacityOf } from './UIKit';
 
 const { ccclass } = _decorator;
@@ -38,6 +38,7 @@ export class Main extends Component {
         this.buildBackground();
         this.buildStage();
         this.openHome(false);
+        if (!hasSeenTutorial()) this.openTutorial();
     }
 
     private buildStage(): void {
@@ -161,10 +162,16 @@ export class Main extends Component {
         if (!this.home) {
             const node = makeNode(this.stage, 'Home', 0, 0, FW, FH);
             const layer = node.addComponent(HomeLayer);
-            layer.build(() => this.openLevels());
+            layer.build(() => this.openLevels(), () => this.openTutorial());
             this.home = node;
         }
         return this.home;
+    }
+
+    private openTutorial(): void {
+        if (!this.stage || this.busy) return;
+        resetKlotskiTutorial();
+        this.openGame(1, true);
     }
 
     private ensureLevels(): Node {
@@ -209,7 +216,7 @@ export class Main extends Component {
         if (layer) layer.refresh();
     }
 
-    private openGame(levelId: number): void {
+    private openGame(levelId: number, tutorial = false): void {
         if (!this.stage || this.busy) return;
         this.setBusy();
         Sound.playMusic('game');
@@ -219,7 +226,7 @@ export class Main extends Component {
         layer.build(getLevel(levelId), {
             onExit: () => this.openLevels(),
             onNext: (id) => this.openGame(id),
-        });
+        }, tutorial || !hasSeenTutorial(!!getLevel(levelId).layout));
         this.game = node;
         this.transitionTo(node);
     }
