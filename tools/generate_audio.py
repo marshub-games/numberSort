@@ -1,10 +1,12 @@
-"""Generate original Number Sort audio. Run with Python + NumPy.
+"""Generate original Number Sort audio. Requires NumPy and FFmpeg (PATH or FFMPEG).
 
 Original procedural compositions with no third-party samples. Note tails wrap
 around the eight-bar cycle so music loops have no artificial fade or gap.
 """
 from pathlib import Path
 import json
+import os
+import subprocess
 import uuid
 import wave
 import numpy as np
@@ -21,7 +23,7 @@ def meta(path, importer):
         target.write_text(json.dumps({
             'ver': '1.0.0' if importer == 'audio-clip' else '1.2.0',
             'importer': importer, 'imported': True, 'uuid': str(uuid.uuid4()),
-            'files': ['.json', '.wav'] if importer == 'audio-clip' else [],
+            'files': ['.json', path.suffix] if importer == 'audio-clip' else [],
             'subMetas': {}, 'userData': {},
         }, indent=2) + '\n', encoding='utf-8')
 
@@ -55,10 +57,19 @@ def save(name, buf):
     peak = np.max(np.abs(buf))
     if peak > 0.92:
         buf = buf * (0.92 / peak)
-    path = OUT / (name + '.wav')
+    music = name.startswith('music-')
+    folder = ROOT / 'tools/music-originals' if music else OUT
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (name + '.wav')
     with wave.open(str(path), 'wb') as stream:
         stream.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
         stream.writeframes(np.round(buf * 32767).astype('<i2').tobytes())
+    if music:
+        target = ROOT / 'assets/music' / (name + '.mp3')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([os.environ.get('FFMPEG', 'ffmpeg'), '-v', 'error', '-y', '-i', str(path),
+                        '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '32k', str(target)], check=True)
+        path = target
     meta(path, 'audio-clip')
     print(f'{path.name}: {len(buf) / RATE:.2f}s, peak {np.max(np.abs(buf)):.3f}')
 

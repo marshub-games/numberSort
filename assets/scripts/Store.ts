@@ -1,5 +1,8 @@
 import { sys } from 'cc';
 import { LEVEL_COUNT, UNLOCK_ALL_LEVELS } from './Levels';
+import { RevisitRewards } from './RevisitRewards';
+
+export const revisit = new RevisitRewards(sys.localStorage);
 
 export interface LevelRecord {
     stars: number;

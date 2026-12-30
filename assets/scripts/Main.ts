@@ -4,7 +4,7 @@ import { HomeLayer } from './HomeLayer';
 import { LevelSelectLayer } from './LevelSelectLayer';
 import { getLevel } from './Levels';
 import { Sound } from './Sfx';
-import { hasSeenTutorial, loadMuted, loadVolume, resetKlotskiTutorial } from './Store';
+import { hasSeenTutorial, loadMuted, loadVolume, resetKlotskiTutorial, revisit } from './Store';
 import { FH, FW, glowNode, killTweens, lerpHex, makeNode, opacityOf } from './UIKit';
 
 const { ccclass } = _decorator;
@@ -39,6 +39,7 @@ export class Main extends Component {
         this.buildStage();
         this.openHome(false);
         if (!hasSeenTutorial()) this.openTutorial();
+        revisit.show();
     }
 
     private buildStage(): void {
@@ -280,11 +281,12 @@ export class Main extends Component {
         }
     }
 
-    private onAppHide(): void { Sound.setHidden(true); }
+    private onAppHide(): void { revisit.hide(); Sound.setHidden(true); }
 
-    private onAppShow(): void { Sound.setHidden(false); }
+    private onAppShow(): void { Sound.setHidden(false); revisit.show(); }
 
     onDestroy(): void {
+        revisit.hide();
         game.off(Game.EVENT_HIDE, this.onAppHide, this);
         game.off(Game.EVENT_SHOW, this.onAppShow, this);
         Sound.dispose();

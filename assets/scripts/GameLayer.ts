@@ -3,9 +3,10 @@ import {
     UIOpacity, UITransform, Vec2, Vec3, game, tween,
 } from 'cc';
 import { Sound } from './Sfx';
+import { AdResult, showRewardedVideo } from './TikTokAds';
 import { TutorialLayer } from './TutorialLayer';
 import { findKlotskiHint, MoveHint, TileHintRoute } from './Hints';
-import { completeLevel, levelRecord, saveMuted, saveTutorialSeen } from './Store';
+import { completeLevel, levelRecord, saveMuted, saveTutorialSeen, revisit } from './Store';
 import { LEVELS, LevelConfig, levelPieces, levelPieceCount, levelTileCount, tierColor, walkableCells } from './Levels';
 import {
     C, FH, FW, addBlockNumber, addButton, addCircleButton, addGlass, addSparkle, addStar, addText, addTileNumber,
@@ -86,8 +87,8 @@ export class GameLayer extends Component {
     private hintText: Label | null = null;
     private hintMarker: Node | null = null;
     private adLayer: Node | null = null;
-    private adCountdown: Label | null = null;
-    private adRemaining = 0;
+    private adResult: AdResult | null = null;
+    private cancelAd?: () => void;
     private adWasRunning = false;
     private adReward: 'hint' | 'swap' = 'hint';
     private appHidden = false;
@@ -95,6 +96,8 @@ export class GameLayer extends Component {
     private pendingHint: MoveHint | null = null;
     private swapMode = false;
     private swapAvailable = false;
+    private swapLabel: Label | null = null;
+    private unsubscribeSwaps?: () => void;
     private swapSelectedValue = 0;
     private swapMarker: Node | null = null;
     private footer: Node | null = null;
@@ -140,15 +143,15 @@ export class GameLayer extends Component {
         const finish = () => this.finishTutorial();
         if (this.klotski) {
             if (this.tutorialStep === 0) {
-                this.tutorial.show('华容道教学 · 移动方块', '目标：让大块数字 1 从右侧出口离开。\n正在寻找可以让路的方块…', finish);
+                this.tutorial.show('Klotski: Move the Blocks', 'Guide block 1 through the exit on the right.\nFinding a block to move…', finish);
                 this.tutorialSearch = findKlotskiHint(this.level, Array.from(this.blocks.values()));
             } else {
-                this.tutorial.show('华容道教学 · 为数字 1 让路', '空间足够时可以一次拖动多格。\n对准右侧出口，将数字 1 拖出去即可通关。\n需要下一步提示时，可观看 30 秒广告。', finish, finish);
+                this.tutorial.show('Klotski: Clear a Path for Block 1', 'Drag a block as far as space allows.\nSlide block 1 out through the exit on the right.\nWatch a full ad for a hint.', finish, finish);
             }
             return;
         }
         if (this.tutorialStep >= 2) {
-            this.tutorial.show('新手教学 · 3 / 3 · 道具与目标', '将数字从小到大排列，最后留出空格。\n提示、换位均需完成 30 秒广告倒计时。\n换位可交换两个数字，华容道不能使用。', finish, finish);
+            this.tutorial.show('Tutorial · 3 / 3 · Goal and Tools', 'Sort the tiles in order. Leave the last space empty.\nWatch a full ad for a hint or a swap.\nSwap any two tiles, except in Klotski.', finish, finish);
             return;
         }
         const candidates = this.cells.filter((index) => this.values[index] > 0 && this.tileLine(index).length > 0);
@@ -166,9 +169,9 @@ export class GameLayer extends Component {
         this.showMoveHint(this.tutorialHint);
         const direction = this.tutorialDirection(this.tutorialHint);
         const count = this.tileLine(from).length;
-        this.tutorial.show(`新手教学 · ${this.tutorialStep + 1} / 3`, this.tutorialStep === 0
-            ? `点击高亮的数字 ${this.values[from]}，将它移入空位。\n只有与空格同行或同列、路径畅通的方块才能移动。`
-            : `按住数字 ${this.values[from]} 向${direction}拖动。\n${count > 1 ? `这一行或列的 ${count} 个方块会一起移动。` : '方块会滑入空位；同一行或列也可以连移多块。'}`, finish);
+        this.tutorial.show(`Tutorial · ${this.tutorialStep + 1} / 3`, this.tutorialStep === 0
+            ? `Tap tile ${this.values[from]} to slide it into the empty space.\nTiles move along a row or column.\nWalls block the way.`
+            : `Drag tile ${this.values[from]} ${direction}.\n${count > 1 ? `All ${count} tiles in this line will slide together.` : 'It slides into the empty space.\nYou can also slide several tiles in a line at once.'}`, finish);
     }
 
     private distanceToEdge(index: number): number {
@@ -178,7 +181,7 @@ export class GameLayer extends Component {
     }
 
     private tutorialDirection(hint: MoveHint): string {
-        return hint.dx > 0 ? '右' : hint.dx < 0 ? '左' : hint.dy > 0 ? '下' : '上';
+        return hint.dx > 0 ? 'right' : hint.dx < 0 ? 'left' : hint.dy > 0 ? 'down' : 'up';
     }
 
     private advanceTutorial(): boolean {
@@ -221,8 +224,8 @@ export class GameLayer extends Component {
         addCircleButton(this.node, -300, 590, 80, 'back', () => {
             this.leave();
         }, 1.35);
-        addText(this.node, `第 ${this.level.id} 关`, 0, 596, 38, 0xF2ECFF, { bold: true, width: 480, spacing: 2, shadow: true });
-        addText(this.node, `${this.level.name} · ${this.level.cols} × ${this.level.rows} · ${this.tileCount} 块`, 0, 554, 16, 0x877BB0, { width: 460, spacing: 1 }, 235);
+        addText(this.node, `Level ${this.level.id}`, 0, 596, 38, 0xF2ECFF, { bold: true, width: 480, spacing: 2, shadow: true });
+        addText(this.node, `${this.level.name} · ${this.level.cols} × ${this.level.rows} · ${this.tileCount} ${this.klotski ? 'blocks' : 'tiles'}`, 0, 554, 16, 0x877BB0, { width: 460, spacing: 1 }, 235);
 
         const soundButton = addCircleButton(this.node, 300, 590, 80, 'sound', () => {
             Sound.setMuted(!Sound.muted);
@@ -236,7 +239,7 @@ export class GameLayer extends Component {
 
     private buildStats(): void {
         const chipXs = [-220, 0, 220];
-        const titles = ['步数', '时间', '最佳'];
+        const titles = ['Moves', 'Time', 'Best'];
         const titleTints = [0xB3A6D8, 0x8FD9DD, 0xFFD36A];
         for (let i = 0; i < 3; i++) {
             const chip = addGlass(this.node, chipXs[i], 472, 214, 92, 26, 10, 24);
@@ -467,7 +470,7 @@ export class GameLayer extends Component {
         g.moveTo(-24, -height / 2);
         g.lineTo(14, -height / 2);
         g.stroke();
-        addText(exit, '出\n口\n→', 2, 0, 16, C.gold, { bold: true, width: 30, height: 90 });
+        addText(exit, 'E\nX\nI\nT\n→', 2, 0, 14, C.gold, { bold: true, width: 30, height: 90, lineHeight: 17 });
     }
 
     private paintWall(g: Graphics, x: number, y: number): void {
@@ -623,17 +626,27 @@ export class GameLayer extends Component {
         this.footer = footer;
         const buttonWidth = this.klotski ? 290 : 204;
         const buttonX = this.klotski ? 160 : 220;
-        addButton(footer, -buttonX, -390, buttonWidth, 92, this.klotski ? '重新开始' : '重新排列', 'ghost', () => this.restart(), { fontSize: 25 });
-        if (!this.klotski) addButton(footer, 0, -390, buttonWidth, 92, '换位 · 广告 30 秒', 'ghost', () => this.toggleSwap(), { fontSize: 19 });
-        addButton(footer, buttonX, -390, buttonWidth, 92, '提示 · 广告 30 秒', 'primary', () => this.showRewardAd(), { fontSize: this.klotski ? 23 : 19 });
+        addButton(footer, -buttonX, -390, buttonWidth, 92, this.klotski ? 'Restart' : 'Shuffle', 'ghost', () => this.restart(), { fontSize: 25 });
+        if (!this.klotski) {
+            const button = addButton(footer, 0, -390, buttonWidth, 92, '', 'ghost', () => this.toggleSwap(), { fontSize: 19 });
+            this.swapLabel = button.getComponentInChildren(Label);
+            this.refreshSwaps();
+        }
+        addButton(footer, buttonX, -390, buttonWidth, 92, 'Hint · Watch Ad', 'primary', () => this.showRewardAd(), { fontSize: this.klotski ? 23 : 19 });
         addText(
             footer,
-            this.klotski ? '移动方块，让数字 1 从右侧出口离开' : '点击或朝空格拖动 · 同行同列可连移',
+            this.klotski ? 'Slide block 1 through the exit on the right' : 'Tap or drag toward the gap to slide tiles in a line',
             0, -470, 21, 0x8C80B4, { width: 660 }, 240,
         );
-        addText(footer, `三星条件 · ${this.level.stars3} 步内完成`, 0, -512, 21, C.gold, { width: 600 }, 255);
-        addText(footer, `二星 ≤ ${this.level.stars2} 步 · 完成即可获得一星`, 0, -546, 17, 0xB7A9D9, { width: 600 }, 235);
+        addText(footer, `3 stars: ${this.level.stars3} moves or fewer`, 0, -512, 21, C.gold, { width: 600 }, 255);
+        addText(footer, `2 stars: ${this.level.stars2} moves or fewer · 1 star: Finish the level`, 0, -546, 17, 0xB7A9D9, { width: 600 }, 235);
         this.hintText = addText(footer, '', 0, -588, 21, C.gold, { width: 660, bold: true });
+    }
+
+    private refreshSwaps(): void {
+        if (!this.swapLabel) return;
+        const count = revisit.swaps + Number(this.swapAvailable);
+        setText(this.swapLabel, count ? `Swap · ${count} left` : 'Swap · Watch Ad');
     }
 
     private toggleSwap(): void {
@@ -643,14 +656,14 @@ export class GameLayer extends Component {
             this.cancelSwap();
             return;
         }
-        if (!this.swapAvailable) {
+        if (!this.swapAvailable && !revisit.swaps) {
             this.showRewardAd('swap');
             return;
         }
         this.clearHint();
         this.swapMode = true;
         Sound.play('tap');
-        if (this.hintText) setText(this.hintText, '选择两个数字方块换位 · 再点换位可取消');
+        if (this.hintText) setText(this.hintText, 'Pick two tiles to swap. Tap Swap again to cancel.');
     }
 
     private cancelSwap(): void {
@@ -676,16 +689,22 @@ export class GameLayer extends Component {
             this.drawHintMarker(this.swapMarker, value, '');
         }
         if (this.hintText) setText(this.hintText, this.swapSelectedValue > 0
-            ? `已选数字 ${value}，请选择另一个方块`
-            : '选择两个数字方块换位 · 再点换位可取消');
+            ? `Tile ${value} selected. Pick another tile.`
+            : 'Pick two tiles to swap. Tap Swap again to cancel.');
     }
 
     private swapTiles(first: number, second: number): void {
-        if (!this.swapAvailable || this.klotski || this.locked || this.won || this.finished || first === second || first <= 0 || second <= 0) return;
+        if (!this.swapMode || this.klotski || this.locked || this.won || this.finished || first === second || first <= 0 || second <= 0) return;
         const firstIndex = this.values.indexOf(first);
         const secondIndex = this.values.indexOf(second);
         if (firstIndex < 0 || secondIndex < 0) return;
+        if (!this.swapAvailable && !revisit.spendSwap()) {
+            this.cancelSwap();
+            if (this.hintText) setText(this.hintText, 'Could not save your swap. Try again.');
+            return;
+        }
         this.swapAvailable = false;
+        this.refreshSwaps();
         this.cancelSwap();
         this.clearHint();
         this.values[firstIndex] = second;
@@ -721,7 +740,7 @@ export class GameLayer extends Component {
         this.adWasRunning = this.running;
         this.running = false;
         this.locked = true;
-        this.adRemaining = 30;
+        this.adResult = null;
         this.adReward = reward;
         this.pendingHint = reward === 'hint' && !this.klotski ? this.tileHintRoute.next(this.level.cols) : null;
         this.hintSearch = reward === 'hint' && this.klotski ? findKlotskiHint(this.level, Array.from(this.blocks.values())) : null;
@@ -732,13 +751,13 @@ export class GameLayer extends Component {
         shade.fillColor = rgba(0x030109, 225);
         shade.rect(-FW / 2, -FH / 2, FW, FH);
         shade.fill();
-        // Countdown placeholder until a rewarded-ad provider and ad unit are supplied.
-        const card = addGlass(layer, 0, 0, 600, 380, 36, 20, 40);
-        const rewardName = reward === 'swap' ? '换位' : '提示';
-        addText(card, `广告${rewardName}`, 0, 120, 34, 0xFFFFFF, { width: 550, bold: true });
-        addText(card, reward === 'swap' ? '倒计时结束后，获得一次换位机会' : '倒计时结束后，获得下一步提示', 0, 65, 21, 0xB7A9D9, { width: 520 });
-        this.adCountdown = addText(card, `30 秒后解锁${rewardName}`, 0, -10, 32, C.gold, { width: 520, bold: true });
-        addButton(card, 0, -116, 300, 64, `关闭 · 放弃${rewardName}`, 'ghost', () => this.closeRewardAd(false), { fontSize: 22 });
+        const status = addText(layer, 'Loading video ad…', 0, 36, 28, C.gold, { width: 540, bold: true });
+        const cancel = addButton(layer, 0, -64, 260, 64, 'Cancel', 'ghost', () => this.closeRewardAd(false), { fontSize: 22 });
+        this.cancelAd = showRewardedVideo(result => {
+            this.adResult = result;
+            cancel.active = false;
+            if (result === 'completed' && this.hintSearch) setText(status, 'Finding a hint…');
+        });
     }
 
     private closeRewardAd(reward: boolean): void {
@@ -746,7 +765,9 @@ export class GameLayer extends Component {
         if (!layer) return;
         const hint = this.pendingHint;
         this.adLayer = null;
-        this.adCountdown = null;
+        this.cancelAd?.();
+        this.cancelAd = undefined;
+        this.adResult = null;
         this.hintSearch = null;
         this.pendingHint = null;
         killTweens(layer);
@@ -754,12 +775,13 @@ export class GameLayer extends Component {
         this.locked = this.won || this.finished;
         this.running = this.adWasRunning && !this.appHidden && !this.locked;
         this.adWasRunning = false;
-        if (reward && this.adRemaining === 0 && !this.locked) {
+        if (reward && !this.locked) {
             if (this.adReward === 'swap') {
                 this.swapAvailable = true;
+                this.refreshSwaps();
                 this.toggleSwap();
             } else if (hint) this.showMoveHint(hint);
-            else if (this.hintText) setText(this.hintText, '暂时无法生成提示，请稍后再试');
+            else if (this.hintText) setText(this.hintText, 'No hint available. Try again later.');
         }
     }
 
@@ -770,15 +792,15 @@ export class GameLayer extends Component {
         if (hint.swapWith !== undefined) {
             this.drawHintMarker(this.hintMarker, hint.value, '↔');
             this.drawHintMarker(this.hintMarker, hint.swapWith, '↔');
-            if (this.hintText) setText(this.hintText, `使用换位，交换数字 ${hint.value} 和 ${hint.swapWith}`);
+            if (this.hintText) setText(this.hintText, `Use Swap to switch tiles ${hint.value} and ${hint.swapWith}.`);
             return;
         }
         const arrow = hint.dx > 0 ? '→' : hint.dx < 0 ? '←' : hint.dy > 0 ? '↓' : '↑';
         this.drawHintMarker(this.hintMarker, hint.value, arrow);
-        const direction = hint.dx > 0 ? '右' : hint.dx < 0 ? '左' : hint.dy > 0 ? '下' : '上';
+        const direction = hint.dx > 0 ? 'right' : hint.dx < 0 ? 'left' : hint.dy > 0 ? 'down' : 'up';
         const block = this.klotski ? this.blocks.get(hint.value) : null;
         const exiting = block?.id === 1 && hint.dx === 1 && block.x + block.w === this.level.cols && block.y === this.level.exitRow;
-        if (this.hintText) setText(this.hintText, exiting ? '将数字 1 向右拖出出口' : `将数字 ${hint.value} 向${direction}移动一格`);
+        if (this.hintText) setText(this.hintText, exiting ? 'Drag block 1 out to the right.' : `Move ${this.klotski ? 'block' : 'tile'} ${hint.value} one space ${direction}.`);
     }
 
     private drawHintMarker(parent: Node, value: number, arrow: string): void {
@@ -1397,8 +1419,8 @@ export class GameLayer extends Component {
                 this.tutorialHint = result.value;
                 if (this.tutorial && result.value) {
                     this.showMoveHint(result.value);
-                    this.tutorial.show('华容道教学 · 拖动让路',
-                        `按住高亮的数字 ${result.value.value}，向${this.tutorialDirection(result.value)}拖动。\n为大块数字 1 腾出通向右侧出口的空间。`, () => this.finishTutorial());
+                    this.tutorial.show('Klotski: Clear a Path',
+                        `Drag block ${result.value.value} ${this.tutorialDirection(result.value)}.\nClear a path for block 1 to reach the right exit.`, () => this.finishTutorial());
                 } else if (this.tutorial) {
                     this.tutorialStep = 1;
                     this.showTutorialStep();
@@ -1407,6 +1429,13 @@ export class GameLayer extends Component {
         }
         if (this.tutorial) return;
         if (this.adLayer) {
+            // Native video may close before Cocos resumes. Settle on a foreground frame.
+            if (this.adResult && this.adResult !== 'completed') {
+                const skipped = this.adResult === 'skipped';
+                this.closeRewardAd(false);
+                if (this.hintText) setText(this.hintText, skipped ? 'Watch the full ad to earn the reward.' : 'Ad unavailable. Try again later.');
+                return;
+            }
             if (this.hintSearch) {
                 const result = this.hintSearch.next();
                 if (result.done) {
@@ -1414,10 +1443,7 @@ export class GameLayer extends Component {
                     this.hintSearch = null;
                 }
             }
-            this.adRemaining = Math.max(0, this.adRemaining - Math.min(dt, 0.25));
-            const rewardName = this.adReward === 'swap' ? '换位' : '提示';
-            if (this.adCountdown) setText(this.adCountdown, this.adRemaining > 0 ? `${Math.ceil(this.adRemaining)} 秒后解锁${rewardName}` : '正在准备提示…');
-            if (this.adRemaining === 0 && !this.hintSearch) this.closeRewardAd(true);
+            if (this.adResult === 'completed' && !this.hintSearch) this.closeRewardAd(true);
             return;
         }
         if (!this.built || this.won || !this.running) return;
@@ -1432,6 +1458,7 @@ export class GameLayer extends Component {
     private restart(): void {
         if (this.tutorial || (this.locked && !this.won)) return;
         this.swapAvailable = false;
+        this.refreshSwaps();
         this.cancelSwap();
         this.clearHint();
         this.cancelBoardGesture();
@@ -1562,8 +1589,8 @@ export class GameLayer extends Component {
         addSparkle(card, 262, 228, 16, 0xFFFFFF, 170);
         addSparkle(card, 228, 288, 12, 0xFFD36A, 200);
 
-        addText(card, finalLevel ? '全部完成！' : `第 ${this.level.id} 关完成`, 0, 258, finalLevel ? 56 : 52, 0xFFF7EC, { bold: true, width: 600, shadow: true });
-        addText(card, `三星 ≤ ${this.level.stars3} 步 · 二星 ≤ ${this.level.stars2} 步`, 0, 96, 21, 0xB7A9D9, { width: 520 }, 235);
+        addText(card, finalLevel ? 'All Levels Clear!' : `Level ${this.level.id} Complete!`, 0, 258, finalLevel ? 56 : 52, 0xFFF7EC, { bold: true, width: 600, shadow: true });
+        addText(card, `3★ ≤ ${this.level.stars3} moves · 2★ ≤ ${this.level.stars2} moves`, 0, 96, 21, 0xB7A9D9, { width: 520 }, 235);
 
         for (let i = 0; i < 3; i++) {
             const star = addStar(card, -76 + i * 76, 160, 56, i < stars, C.gold, i < stars ? 255 : 120);
@@ -1577,8 +1604,8 @@ export class GameLayer extends Component {
         }
 
         const pills: Array<[string, string, number, number]> = [
-            ['用时', formatTime(timeMs), -132, 0xD8CCF5],
-            ['步数', String(this.moves), 132, 0xFFFFFF],
+            ['Time', formatTime(timeMs), -132, 0xD8CCF5],
+            ['Moves', String(this.moves), 132, 0xFFFFFF],
         ];
         for (let i = 0; i < pills.length; i++) {
             const [name, value, x, tint] = pills[i];
@@ -1600,19 +1627,19 @@ export class GameLayer extends Component {
             rg.lineWidth = 2;
             rg.roundRect(-90, -25, 180, 50, 25);
             rg.stroke();
-            addText(ribbon, '新纪录', 0, 1, 23, 0x4A2600, { bold: true, width: 160 });
+            addText(ribbon, 'New Best!', 0, 1, 23, 0x4A2600, { bold: true, width: 160 });
             ribbon.angle = -9;
         }
 
         if (finalLevel) {
-            addButton(card, 0, -100, 500, 100, '再玩一次', 'primary', () => this.restart(), { fontSize: 34, icon: 'refresh', textOffsetX: 22 });
-            addButton(card, 0, -214, 460, 82, '返回关卡', 'ghost', () => this.leave(), { fontSize: 28 });
+            addButton(card, 0, -100, 500, 100, 'Play Again', 'primary', () => this.restart(), { fontSize: 34, icon: 'refresh', textOffsetX: 22 });
+            addButton(card, 0, -214, 460, 82, 'Levels', 'ghost', () => this.leave(), { fontSize: 28 });
         } else {
-            addButton(card, 0, -100, 500, 100, '下一关', 'primary', () => {
+            addButton(card, 0, -100, 500, 100, 'Next Level', 'primary', () => {
                 this.callbacks.onNext(this.level.id + 1);
             }, { fontSize: 34, icon: 'play', textOffsetX: 22 });
-            addButton(card, -118, -214, 220, 82, '再玩一次', 'ghost', () => this.restart(), { fontSize: 26 });
-            addButton(card, 118, -214, 220, 82, '返回关卡', 'ghost', () => this.leave(), { fontSize: 26 });
+            addButton(card, -118, -214, 220, 82, 'Play Again', 'ghost', () => this.restart(), { fontSize: 26 });
+            addButton(card, 118, -214, 220, 82, 'Levels', 'ghost', () => this.leave(), { fontSize: 26 });
         }
 
         tween(op).to(0.22, { opacity: 255 }).start();
@@ -1683,11 +1710,14 @@ export class GameLayer extends Component {
     }
 
     onEnable(): void {
+        this.unsubscribeSwaps = revisit.subscribe(() => this.refreshSwaps());
+        this.refreshSwaps();
         game.on(Game.EVENT_HIDE, this.onAppHide, this);
         game.on(Game.EVENT_SHOW, this.onAppShow, this);
     }
 
     onDisable(): void {
+        this.unsubscribeSwaps?.();
         this.cancelSwap();
         this.closeRewardAd(false);
         this.cancelBoardGesture();

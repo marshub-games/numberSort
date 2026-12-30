@@ -75,15 +75,14 @@ export class HomeLayer extends Component {
     private buildLogo(): void {
         const badge = addGlass(this.node, 0, 566, 286, 50, 25, 12, 30);
         addSparkle(badge, -96, 0, 17, C.gold, 220);
-        addText(badge, '益 智 · 拼 图', 12, 0, 21, 0xD9CBFF, { bold: true, width: 190, spacing: 2 }, 235);
+        addText(badge, 'SLIDING PUZZLE', 3, 0, 19, 0xD9CBFF, { bold: true, width: 176 }, 235);
         addSparkle(badge, 102, 2, 13, C.violet, 220);
 
-        const accent = addText(this.node, '数字排序', 0, 437, 100, 0x8B3DFF, { bold: true, width: 680 });
+        const accent = addText(this.node, 'Number Sort', 0, 410, 82, 0x8B3DFF, { bold: true, width: 620 });
         opacityOf(accent.node, 220);
-        const title = addText(this.node, '数字排序', 0, 451, 100, 0xFFFAF3, { bold: true, width: 680, shadow: true });
+        const title = addText(this.node, 'Number Sort', 0, 420, 82, 0xFFFAF3, { bold: true, width: 620, shadow: true });
         title.node.setScale(1.001, 1.001, 1);
 
-        addText(this.node, 'NUMBER SORT', 0, 378, 26, 0xB8A7EC, { width: 600, spacing: 12, bold: true }, 235);
 
         const line = makeNode(this.node, 'LogoLine', 0, 338, 190, 14);
         const g = line.addComponent(Graphics);
@@ -143,17 +142,17 @@ export class HomeLayer extends Component {
                 Sound.play('tap');
             }, 20);
         this.volumeLabel = volumeButton.getComponentInChildren(Label);
-        addText(this.node, '音量', 300, 542, 18, 0xA99DD0, { width: 90 });
+        addText(this.node, 'Volume', 300, 542, 18, 0xA99DD0, { width: 90 });
 
-        addCircleTextButton(this.node, -300, 500, 80, '设置', () => this.openSettings(), 22);
+        addCircleTextButton(this.node, -300, 500, 92, 'Settings', () => this.openSettings(), 17);
 
-        addButton(this.node, 0, -380, 600, 124, '选择关卡', 'primary', () => {
+        addButton(this.node, 0, -380, 600, 124, 'Select Level', 'primary', () => {
             if (this.onPlay) this.onPlay();
         }, { fontSize: 42 });
     }
 
     private buildFooter(): void {
-        addText(this.node, `点击进入关卡，挑战 ${LEVEL_COUNT} 张滑动地图`, 0, -492, 24, 0x8A80B0, { width: 640 });
+        addText(this.node, `Solve all ${LEVEL_COUNT} sliding puzzles`, 0, -492, 24, 0x8A80B0, { width: 640 });
         addText(this.node, `NUMBER SORT  ·  ${LEVEL_COUNT} LEVELS`, 0, -590, 17, 0x5D5480, { width: 500, spacing: 3 }, 220);
     }
 
@@ -207,20 +206,20 @@ export class HomeLayer extends Component {
         cg.stroke();
         card.setScale(0.9, 0.9, 1);
 
-        addText(card, '设置', 0, 238, 48, 0xFFF9F0, { bold: true, width: 440, shadow: true });
-        const soundLabel = addText(card, Sound.muted ? '声音：关闭' : '声音：开启', -90, 100, 28, 0xDCD2F4, { width: 280 });
-        addButton(card, 180, 100, 160, 72, '切换', 'ghost', () => {
+        addText(card, 'Settings', 0, 238, 48, 0xFFF9F0, { bold: true, width: 440, shadow: true });
+        const soundLabel = addText(card, Sound.muted ? 'Sound: Off' : 'Sound: On', -90, 100, 28, 0xDCD2F4, { width: 280 });
+        addButton(card, 180, 100, 160, 72, 'Toggle', 'ghost', () => {
             if (!modal.active) return;
             this.toggleSound();
-            soundLabel.string = Sound.muted ? '声音：关闭' : '声音：开启';
+            soundLabel.string = Sound.muted ? 'Sound: Off' : 'Sound: On';
         }, { fontSize: 24 });
-        addButton(card, 0, -30, 480, 94, '新手教学', 'primary', () => {
+        addButton(card, 0, -30, 480, 94, 'Tutorial', 'primary', () => {
             if (!modal.active) return;
             this.closeSettings();
             if (this.onTutorial) this.onTutorial();
         }, { fontSize: 31 });
-        addText(card, '重新练习点击、拖动和华容道玩法', 0, -120, 22, 0xA69AC9, { width: 560 });
-        addButton(card, 0, -240, 400, 94, '知道啦', 'primary', () => this.closeSettings(), { fontSize: 31 });
+        addText(card, 'Practice tapping, dragging, and Klotski puzzles.', 0, -120, 22, 0xA69AC9, { width: 560 });
+        addButton(card, 0, -240, 400, 94, 'Done', 'primary', () => this.closeSettings(), { fontSize: 31 });
         addCircleButton(card, 274, 266, 60, 'close', () => this.closeSettings(), 0.9);
         addSparkle(card, -276, 266, 18, C.gold, 190);
 

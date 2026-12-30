@@ -1,4 +1,4 @@
-import { AudioClip, AudioSource, Node, resources } from 'cc';
+import { assetManager, AudioClip, AudioSource, Node, resources } from 'cc';
 
 export type SfxName = 'tap' | 'slide' | 'place' | 'nope' | 'win' | 'start' | 'back'
     | 'page' | 'open' | 'close' | 'shuffle' | 'pickup' | 'star' | 'record';
@@ -22,6 +22,7 @@ class SfxEngine {
     private hidden = false;
     private ducked = false;
     private ready = false;
+    private loadingMusic = false;
     private generation = 0;
     private lastPlayed = new Map<SfxName, number>();
 
@@ -54,7 +55,6 @@ class SfxEngine {
             }
             for (const clip of clips) this.clips.set(clip.name, clip);
             this.ready = true;
-            this.syncMusic();
         });
     }
 
@@ -98,10 +98,35 @@ class SfxEngine {
         }
     }
 
+    private loadMusic(): void {
+        if (this.loadingMusic) return;
+        this.loadingMusic = true;
+        const generation = this.generation;
+        const current = () => generation === this.generation && this.root?.isValid;
+        assetManager.loadBundle('music', (error, bundle) => {
+            if (!current()) return;
+            if (error || !bundle) {
+                this.loadingMusic = false;
+                console.warn('[Audio] Music bundle unavailable', error?.message);
+                return;
+            }
+            bundle.loadDir('', AudioClip, (err, clips) => {
+                if (!current()) return;
+                this.loadingMusic = false;
+                if (err) {
+                    console.warn('[Audio] Music clips unavailable', err.message);
+                    return;
+                }
+                for (const clip of clips) this.clips.set(clip.name, clip);
+                if (this.clips.has('music-' + this.requested)) this.syncMusic();
+            });
+        });
+    }
+
     private syncMusic(): void {
-        if (!this.ready || this.paused) return;
+        if (!this.root?.isValid || this.paused) return;
         const clip = this.clips.get('music-' + this.requested);
-        if (!clip) return;
+        if (!clip) return this.loadMusic();
         let active = this.music.find((channel) => channel.name === this.requested);
         if (!active) {
             active = this.music.reduce((a, b) => a.gain <= b.gain ? a : b);
@@ -169,6 +194,7 @@ class SfxEngine {
         this.lastPlayed.clear();
         this.voiceIndex = 0;
         this.ready = false;
+        this.loadingMusic = false;
     }
 }
 

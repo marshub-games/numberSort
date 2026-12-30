@@ -1,5 +1,8 @@
 {
   "name": "numberSort",
+  "scripts": {
+    "pack:tiktok": "node tools/pack_tiktok.cjs"
+  },
   "uuid": "7e0ddcda-4ad0-40ef-9383-0c6fee00e47e",
   "creator": {
     "version": "3.8.8"

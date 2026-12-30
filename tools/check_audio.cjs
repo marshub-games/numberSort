@@ -7,6 +7,9 @@ const vm = require('node:vm');
 const ts = require(process.argv[2] || 'typescript');
 const root = path.resolve(__dirname, '..');
 const pending = [];
+const bundles = [];
+const tracks = [];
+const bundle = { loadDir: (_dir, _type, callback) => tracks.push(callback) };
 class AudioSource {
     playing = false;
     volume = 1;
@@ -28,12 +31,21 @@ const moduleExports = {};
 vm.runInNewContext(output, {
     exports: moduleExports, console, Date,
     require: () => ({ AudioClip: class {}, AudioSource, Node,
+        assetManager: { loadBundle: (name, callback) => { assert.equal(name, 'music'); bundles.push(callback); } },
         resources: { loadDir: (_dir, _type, callback) => pending.push(callback) } }),
 });
 const Sound = moduleExports.Sound;
 const names = fs.readdirSync(path.join(root, 'assets/resources/audio'))
     .filter((file) => file.endsWith('.wav')).map((file) => path.basename(file, '.wav'));
 const clips = names.map((name) => ({ name }));
+const musicDir = path.join(root, 'assets/music');
+const files = fs.readdirSync(musicDir);
+assert(!files.some(file => file.endsWith('.wav')), 'Keep WAV masters outside the build');
+const music = files.filter(file => file.endsWith('.mp3'))
+    .map(file => ({ name: path.basename(file, '.mp3') }));
+assert.equal(music.length, 4);
+assert(!names.some(name => name.startsWith('music-')));
+names.push(...music.map(clip => clip.name));
 const settle = () => { for (let i = 0; i < 12; i++) Sound.update(0.1); };
 const active = () => Sound.music.filter((channel) => channel.target === 1);
 
@@ -41,6 +53,18 @@ Sound.initialize(new Node());
 Sound.playMusic('levels');
 Sound.playMusic('game');
 pending.shift()(null, clips);
+assert.equal(bundles.length, 1);
+Sound.play('tap');
+assert.ok(Sound.voices.some(voice => voice.playing));
+bundles.shift()(Error('mock offline'));
+Sound.playMusic('game');
+bundles.shift()(null, bundle);
+tracks.shift()(Error('mock decode failure'));
+Sound.playMusic('levels');
+bundles.shift()(null, bundle);
+Sound.playMusic('game');
+assert.equal(bundles.length, 0);
+tracks.shift()(null, music);
 settle();
 assert.equal(active()[0].name, 'game', 'loading must honor the most recent scene');
 assert.equal(active()[0].source.playing, true);
@@ -87,7 +111,11 @@ Sound.setVolume(NaN);
 assert.equal(Sound.volume, 0.5);
 Sound.initialize(new Node());
 const stale = pending.shift();
+Sound.playMusic('home');
+bundles.shift()(null, bundle);
 Sound.initialize(new Node());
+tracks.shift()(null, music);
+assert.equal(Sound.clips.size, 0);
 stale(null, clips);
 assert.equal(Sound.ready, false, 'callbacks from a disposed scene must be ignored');
 pending.shift()(null, clips);

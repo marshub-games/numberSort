@@ -76,10 +76,10 @@ export class LevelSelectLayer extends Component {
             Sound.play('back');
             this.callbacks.onBack();
         }, 1.35);
-        addText(this.node, '选择关卡', 0, 596, 38, 0xF2ECFF, { bold: true, width: 480, spacing: 2, shadow: true });
+        addText(this.node, 'Select Level', 0, 596, 38, 0xF2ECFF, { bold: true, width: 480, spacing: 2, shadow: true });
         addText(this.node, UNLOCK_ALL_LEVELS
-            ? `LEVEL SELECT · ${LEVEL_COUNT} 张地图 · 全部开放`
-            : `LEVEL SELECT · ${LEVEL_COUNT} 张地图`, 0, 554, 16, 0x877BB0, { width: 520, spacing: 2 }, 230);
+            ? `${LEVEL_COUNT} LEVELS · ALL UNLOCKED`
+            : `${LEVEL_COUNT} LEVELS`, 0, 554, 16, 0x877BB0, { width: 520, spacing: 2 }, 230);
 
         const soundButton = addCircleButton(this.node, 300, 590, 80, 'sound', () => {
             Sound.setMuted(!Sound.muted);
@@ -130,7 +130,7 @@ export class LevelSelectLayer extends Component {
         }
         const container = addGlass(this.node, 0, 500, 610, 60, 30, 10, 26);
         this.tabsRoot = container;
-        const names = ['矩形地图', '异形地图', '华容道'];
+        const names = ['Classic', 'Shapes', 'Klotski'];
         for (let i = 0; i < this.pages.length; i++) {
             const active = i === this.pageIndex;
             const tab = makeNode(container, 'Tab' + i, (i - 1) * 200, 0, 190, 48);
@@ -182,7 +182,7 @@ export class LevelSelectLayer extends Component {
 
     private buildProgress(): void {
         const pill = addGlass(this.node, 0, 412, 660, 76, 38, 11, 26);
-        addText(pill, '已通关', -276, 13, 18, 0x9E92C4, { align: 'left', width: 110 });
+        addText(pill, 'Cleared', -276, 13, 18, 0x9E92C4, { align: 'left', width: 110 });
         this.completedValue = addText(pill, `0 / ${LEVEL_COUNT}`, -168, 13, 21, 0xFFFFFF, { bold: true, align: 'left', width: 140 });
         addStar(pill, 196, 13, 20, true, C.gold);
         this.starsValue = addText(pill, `0 / ${LEVEL_COUNT * 3}`, 258, 13, 21, C.gold, { bold: true, align: 'left', width: 100 });
@@ -258,7 +258,7 @@ export class LevelSelectLayer extends Component {
     }
 
     private buildFooter(): void {
-        addText(this.node, '向下滑动查看更多关卡', 0, -318, 16, 0x756C99, { width: 500 }, 220);
+        addText(this.node, 'Scroll for more levels', 0, -318, 16, 0x756C99, { width: 500 }, 220);
         for (let i = 0; i < TIER_NAMES.length; i++) {
             const x = -240 + i * 120;
             const dot = makeNode(this.node, 'TierDot', x - 30, -362, 16, 16);
@@ -272,7 +272,7 @@ export class LevelSelectLayer extends Component {
             dg.stroke();
             addText(this.node, TIER_NAMES[i], x + 12, -362, 16, 0x9A90B6, { width: 80 }, 235);
         }
-        addText(this.node, '左右滑动切换分页 · ★ 步数越少，星级越高', 0, -404, 16, 0x756C99, { width: 700 }, 225);
+        addText(this.node, 'Swipe to change pages · Fewer moves earn more stars', 0, -404, 16, 0x756C99, { width: 700 }, 225);
     }
 
     private onPageTouchStart(e: EventTouch): void {
@@ -389,7 +389,7 @@ export class LevelSelectLayer extends Component {
         const nameColor = locked ? 0x8A82A0 : (current ? 0xFFF7EC : 0xEFE8FF);
         addText(row, level.name, -105, 18, 24, nameColor, { bold: true, align: 'left', width: 230, shadow: !locked });
         const count = isKlotski(level) ? levelPieceCount(level) : levelTileCount(level);
-        addText(row, isKlotski(level) ? '数字 1 从右侧出口离开' : `${level.cols} × ${level.rows} · ${count} 块`, -105, -18, 16, locked ? 0x6E6884 : 0x9E92C4, {
+        addText(row, isKlotski(level) ? 'Slide 1 out to the right' : `${level.cols} × ${level.rows} · ${count} tiles`, -105, -18, 16, locked ? 0x6E6884 : 0x9E92C4, {
             align: 'left', width: 230,
         }, 230);
 
@@ -398,7 +398,7 @@ export class LevelSelectLayer extends Component {
         addStar(row, 190, 20, 17, stars >= 1 && !locked, C.gold, locked ? 170 : 255);
         addStar(row, 218, 20, 17, stars >= 2 && !locked, C.gold, locked ? 170 : 255);
         addStar(row, 246, 20, 17, stars >= 3 && !locked, C.gold, locked ? 170 : 255);
-        addText(row, `三星 ≤ ${level.stars3} 步`, 218, -18, 15, locked ? 0x8A82A0 : C.gold, { width: 140 });
+        addText(row, `3★ ≤ ${level.stars3} moves`, 218, -18, 15, locked ? 0x8A82A0 : C.gold, { width: 140 });
 
         if (locked) {
             const lock = makeNode(row, 'Lock', 292, -18, 24, 24);
@@ -556,7 +556,7 @@ export class LevelSelectLayer extends Component {
         g.lineWidth = 1.5;
         g.roundRect(-168, -25, 336, 50, 25);
         g.stroke();
-        addText(toast, '完成上一关后解锁', 0, 1, 18, 0xFFE0A0, { width: 300 });
+        addText(toast, 'Clear the previous level first', 0, 1, 18, 0xFFE0A0, { width: 300 });
         const op = opacityOf(toast, 0);
         tween(op).to(0.16, { opacity: 255 }).start();
         tween(toast).to(0.5, { position: new Vec3(0, -220, 0) }, { easing: 'quadOut' }).start();

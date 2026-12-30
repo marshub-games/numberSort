@@ -24,9 +24,9 @@ export class TutorialLayer extends Component {
             action();
         };
         if (onContinue) {
-            addButton(panel, 0, -93, 410, 64, '完成教学，继续闯关', 'primary', once(onContinue), { fontSize: 24 });
+            addButton(panel, 0, -93, 410, 64, 'Start Playing', 'primary', once(onContinue), { fontSize: 24 });
         } else {
-            addButton(panel, 0, -93, 230, 64, '跳过教学', 'ghost', once(onSkip), { fontSize: 22 });
+            addButton(panel, 0, -93, 230, 64, 'Skip Tutorial', 'ghost', once(onSkip), { fontSize: 22 });
         }
     }
 }
